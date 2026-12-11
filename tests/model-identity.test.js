@@ -59,11 +59,43 @@ test('decision 65.3 rule 7 different models across providers are independent', (
 test('decision 65.3 rule 5 unknown equivalence is never inferred from a partial name match', () => {
   diff('openrouter:meta-llama/llama-4-scout', 'meta-llama/llama-4-scout-17b-16e-instruct');
   diff('openrouter:mistral/x-123', 'openrouter:mistral/x'); // a -NNN revision is a Gemini rule only
-  diff('llama-3.3-70b-versatile', 'openrouter:meta-llama/llama-3.3-70b-instruct'); // Groq id without a vendor
-  diff('local:llama3.3:70b', 'llama-3.3-70b-versatile'); // no local alias recorded
+  diff('gemma2-9b-it', 'openrouter:google/gemma-2-9b-it'); // Groq id without a vendor and without an alias
+  diff('local:mistral:7b', 'openrouter:mistralai/mistral-7b-instruct'); // no local alias recorded
+  diff('local:qwen3:8b', 'openrouter:qwen/qwen3-8b'); // not checked, so not recorded (decision 68)
   diff('openai:gpt-3.5-turbo', 'openai:gpt-5'); // not a recorded line
-  assert.equal(canonicalModel('llama-3.3-70b-versatile'), 'groq:llama-3.3-70b-versatile');
+  assert.equal(canonicalModel('gemma2-9b-it'), 'groq:gemma2-9b-it');
+  assert.equal(canonicalModel('local:mistral:7b'), 'local:mistral:7b');
   assert.equal(canonicalModel(''), '');
+});
+
+test('decision 68 recorded open-weight aliases: Groq ids without a vendor and Ollama names match the vendor model', () => {
+  // Groq's two Meta ids (GROQ_ALIASES), OpenRouter and Ollama (LOCAL_ALIASES).
+  same('llama-3.3-70b-versatile', 'openrouter:meta-llama/llama-3.3-70b-instruct');
+  same('llama-3.3-70b-versatile', 'local:llama3.3:70b');
+  same('local:llama3.3', 'local:llama3.3:70b'); // the bare name is the tag marked latest
+  same('llama-3.1-8b-instant', 'openrouter:meta-llama/llama-3.1-8b-instruct');
+  same('llama-3.1-8b-instant', 'local:llama3.1');
+  same('local:llama3.2', 'openrouter:meta-llama/llama-3.2-3b-instruct');
+  same('local:gemma3:27b', 'openrouter:google/gemma-3-27b-it');
+  same('local:gemma3', 'google:gemma-3-4b-it');
+  same('local:qwen3:32b', 'openrouter:qwen/qwen3-32b');
+  same('local:qwen3:30b', 'openrouter:qwen/qwen3-30b-a3b');
+  // Decision 67 applied to Llama and Qwen: versions of one size are one model; sizes stay apart.
+  same('llama-3.3-70b-versatile', 'openrouter:meta-llama/llama-3.1-70b-instruct');
+  same('local:llama3.1:70b', 'llama-3.3-70b-versatile');
+  same('openrouter:qwen/qwen-2.5-32b-instruct', 'local:qwen3:32b');
+  diff('llama-3.3-70b-versatile', 'llama-3.1-8b-instant');
+  diff('local:llama3.2:3b', 'local:llama3.1:8b');
+  diff('local:gemma3:27b', 'local:gemma3:12b');
+  diff('local:qwen3:30b', 'local:qwen3:32b'); // a mixture-of-experts size is its own line
+  diff('qwen/qwen3.8-27b', 'local:qwen3:32b');
+  diff('openrouter:meta-llama/llama-4-scout', 'openrouter:meta-llama/llama-4-maverick');
+  assert.equal(canonicalModel('llama-3.3-70b-versatile'), 'model:meta-llama/llama-70b');
+  assert.equal(canonicalModel('local:qwen3:30b'), 'model:qwen/qwen-30b-a3b');
+  // A Llama run on Groq is not reviewed by the same Llama through Ollama; the automatic choice skips it.
+  const avail = ['llama-3.3-70b-versatile', 'local:llama3.3:70b', 'openai/gpt-oss-20b'];
+  assert.equal(reviewModelFor('local:llama3.3:70b', 'llama-3.3-70b-versatile', avail).reason, 'same');
+  assert.deepEqual(reviewerChoices(avail, 'llama-3.3-70b-versatile'), ['openai/gpt-oss-20b']);
 });
 
 test('GEN-09 decision 65.3 rule 3 the reviewer through another provider is refused with the reason; nothing substituted', () => {

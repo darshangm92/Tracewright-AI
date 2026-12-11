@@ -237,11 +237,12 @@ extensions and websites stay refused by Ollama.
 
 ### Other cloud providers
 
-**Independent reviewer and judge (owner decision 65.3):** the same underlying model counts as one model whatever the
-provider, version or snapshot: `openai/gpt-oss-120b` on Groq, on OpenRouter and `gpt-oss:120b` on Ollama are one
-model, and so are the versions of one line such as `claude-sonnet-4-5` and `claude-sonnet-5-5`. One never reviews or
-judges another's output. The equivalences are listed in `shared/model-identity.js`; models not listed there are only
-ever equal to themselves.
+**Independent reviewer and judge (owner decisions 65.3, 67 and 68):** the same underlying model counts as one model
+whatever the provider, version or snapshot: `openai/gpt-oss-120b` on Groq, on OpenRouter and `gpt-oss:120b` on Ollama
+are one model; so are `llama-3.3-70b-versatile` on Groq, `meta-llama/llama-3.3-70b-instruct` on OpenRouter and
+`llama3.3:70b` on Ollama, and the versions of one line such as `claude-sonnet-4-5` and `claude-sonnet-5-5`. Sizes and
+tiers are different models. One never reviews or judges another's output. The equivalences are listed in
+`shared/model-identity.js`; models not listed there are only ever equal to themselves.
 
 When you choose a model of another provider (owner decision 65), the same masked requests described above go to that
 provider instead of Groq, with that provider's key only:
