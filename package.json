@@ -1,0 +1,21 @@
+{
+  "name": "tracewright-ai",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Chrome MV3 extension that records Salesforce journeys and generates test cases with Groq, Claude, OpenAI, Gemini, OpenRouter or a local model.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\"",
+    "test:update-golden": "node tools/update-golden.mjs",
+    "fixtures": "node tools/fixture-server.mjs",
+    "e2e": "playwright test --config e2e/playwright.config.mjs",
+    "icons": "node tools/make-icons.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

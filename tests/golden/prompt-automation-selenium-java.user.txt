@@ -1,0 +1,62 @@
+## Target
+- Framework: Selenium
+- Language: Java
+- Output structure: single file
+- Login strategy: credentials
+
+## Salesforce context
+- Org type: Sandbox
+- Page type: new-record
+- Object: Opportunity
+- UI language: en-US
+
+## Selected test cases (1)
+### TC-001 Create an opportunity with the recorded values (Functional, High)
+Preconditions: User can create opportunities
+Test data: Contact Email = <EMAIL_1>
+Steps:
+1. Enter "Acme - 200 Widgets" in "Opportunity Name" => The value is shown
+2. Click "Save" => Toast "Opportunity "Acme - 200 Widgets" was created." appears
+Expected result: The opportunity is saved
+
+## Recorded steps (13; 4 login step(s) removed)
+1. Navigate to /lightning/o/Opportunity/new
+   url: https://acme--uat.sandbox.lightning.force.com/lightning/o/Opportunity/new
+2. Enter "Acme - 200 Widgets" in textbox "Opportunity Name"
+   locator: visibleUnique(driver, By.cssSelector("input[name=\"Name\"]"))
+3. Enter "<EMAIL_1>" in textbox "Contact Email"
+   GAP: Field associated with label "Contact Email" could not be uniquely identified for Selenium: its label is the only recorded locator. Find a stable attribute on the field (name, id or a data-target-selection-name container) and add the locator by hand.
+4. Click combobox "Stage"
+   GAP: None of the recorded locators can be expressed in Selenium for this element.
+5. Click option "Qualification"
+   locator: visibleUnique(driver, By.xpath("//div[normalize-space(.)='Qualification']"))
+   note: Exact text through normalize-space(.)= (light DOM only; never contains()).
+6. Check checkbox "Private"
+   locator: visibleUnique(driver, By.cssSelector("input[name=\"IsPrivate\"]"))
+   check state: isSelected()
+7. Enter "12" in input
+   locator: visibleUnique(driver, By.cssSelector("[field=\"SBQQ__Quantity__c\"] input"))
+   before: driver.switchTo().frame(visibleUnique(driver, By.cssSelector("iframe[name=\"sb-frame\"]")));
+   GAP: The best recorded locator matches 2 elements, so it is not unique. Add a scope or a better locator.
+8. Enter "note" in textarea "Private Note"
+   GAP: The element is inside a closed shadow root (c-secret-note). Selenium cannot reach it.
+9. Click button "Save"
+   locator: visibleUnique(driver, By.cssSelector("[data-testid=\"save-opportunity\"]"))
+10. Spinner shown for 820 ms
+   wait/assert: wait until the spinner (lightning-spinner) is hidden or gone (it showed for 820 ms while recording). Never a fixed sleep.
+11. Toast (success) "Opportunity \"Acme - 200 Widgets\" was created."
+   wait/assert: wait for the toast (.slds-notify_toast) and assert its message equals "Opportunity \"Acme - 200 Widgets\" was created."; variant success: .slds-theme_success or .slds-theme--success on or inside the toast. Apply the dynamic-value rule if the text holds a value the test does not set.
+12. Check text of span "Qualification" equals "Qualification"
+   assert: textEquals "Qualification"
+   locator: visibleUnique(driver, By.xpath("//span[normalize-space(.)='Qualification']"))
+   note: Exact text through normalize-space(.)= (light DOM only; never contains()).
+13. Check the URL contains "/lightning/r/Opportunity/"
+   assert: urlContains "/lightning/r/Opportunity/" (on the page URL)
+
+## Page fields (latest snapshot: label | API name | required | read-only | value)
+- Opportunity Name | Name | required | editable | 
+
+## Reference script
+None. Use the default conventions.
+
+Write the Selenium Java tests for TC-001 as one JSON object.

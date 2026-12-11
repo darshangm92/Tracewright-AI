@@ -1,0 +1,55 @@
+## Target
+- Framework: Playwright
+- Language: TypeScript
+- Output structure: single file
+- Login strategy: frontdoor
+
+## Salesforce context
+No Salesforce context captured.
+
+## Selected test cases (1)
+### TC-001 Discount a line (Pricing & Calculation, High)
+Steps:
+1. Set discount => Net Total changes
+Expected result: ok
+
+## Recorded steps (9)
+1. Navigate to /apex/sbqq__sb?id=a0x000000000001AAA
+   url: https://acme--uat.sandbox.lightning.force.com/apex/sbqq__sb?id=a0x000000000001AAA
+2. Edit "Additional Disc. (%)" of line "WID-200" (Widget Premium) from "0" to "15"
+   locator: page.frameLocator('iframe[name="sb-frame"]').getByRole('spinbutton', { name: 'Additional Disc. (%)', exact: true }) (inside the row below)
+   note: Inside open shadow root(s) of sb-line-editor: Playwright locators pierce open shadow roots.
+   row: the row of grid "Quote Lines" whose "Product Code" cell is exactly "WID-200" (Widget Premium). Scope to it first, then match.
+   cell: the [field="SBQQ__AdditionalDiscount__c"] cell of that row
+   action: set it to "15" (was "0"); a cell may need a click or its edit button before the input appears.
+3. CPQ: Calculate (button "Calculate")
+   locator: page.frameLocator('iframe[name="sb-frame"]').getByRole('button', { name: 'Calculate', exact: true })
+   note: Inside open shadow root(s) of sb-line-editor: Playwright locators pierce open shadow roots.
+   note: CPQ named step "Calculate".
+4. Edit "Quantity" of line "row 4" from "1" to "2"
+   locator: page.getByRole('spinbutton', { name: 'Quantity', exact: true })
+   GAP: The best recorded locator matches 3 elements, so it is not unique. Add a scope or a better locator.
+   GAP: Line known only by its position (row 4): no Product Code or name cell was recorded, and row positions change. Find a stable key for this line.
+   cell: the "Quantity" cell of that row (by its column header or the control's exact accessible name, never by column position)
+   action: set it to "2" (was "1"); a cell may need a click or its edit button before the input appears.
+5. Pick date "12/15/2026" in textbox "Close Date"
+   locator: page.getByLabel('Close Date', { exact: true })
+   action: fill the date input with "12/15/2026" (recorded locale format); do not click through the calendar.
+6. Hover over button "More actions" (menu opens)
+   locator: page.getByRole('button', { name: 'More actions', exact: true })
+   action: hover, then wait until the menu is visible.
+7. Drag listitem "Low" to listitem "High"
+   locator: page.getByText('Low', { exact: true })
+   action: drag onto the drop target (native drag and drop).
+   drop target: page.getByText('High', { exact: true })
+8. Upload 1 file (quote.pdf 2 KB) in input "Attachment"
+   locator: page.getByLabel('Attachment', { exact: true })
+   action: set the file input's files.
+   GAP: File to upload not recorded (quote.pdf): only names and sizes are captured. Provide a test file path.
+9. Note: Approval email arrives
+   note: a tester note, not an action. Write it as a comment where it applies.
+
+## Reference script
+None. Use the default conventions.
+
+Write the Playwright TypeScript tests for TC-001 as one JSON object.

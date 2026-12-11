@@ -1,0 +1,65 @@
+## Target
+- Framework: Playwright
+- Language: TypeScript
+- Output structure: single file
+- Login strategy: frontdoor
+
+## Salesforce context
+- Org type: Sandbox
+- Page type: new-record
+- Object: Opportunity
+- UI language: en-US
+
+## Selected test cases (2)
+### TC-001 Create an opportunity with the recorded values (Functional, High)
+Preconditions: User can create opportunities
+Test data: Contact Email = <EMAIL_1>
+Steps:
+1. Enter "Acme - 200 Widgets" in "Opportunity Name" => The value is shown
+2. Click "Save" => Toast "Opportunity "Acme - 200 Widgets" was created." appears
+Expected result: The opportunity is saved
+
+### TC-002 Save is blocked without a name (Negative, Medium)
+Steps:
+1. Click "Save" => Error "Complete this field."
+Expected result: The record is not saved
+
+## Recorded steps (13; 4 login step(s) removed)
+1. Navigate to /lightning/o/Opportunity/new
+   url: https://acme--uat.sandbox.lightning.force.com/lightning/o/Opportunity/new
+2. Enter "Acme - 200 Widgets" in textbox "Opportunity Name"
+   locator: page.getByLabel('Opportunity Name', { exact: true })
+3. Enter "<EMAIL_1>" in textbox "Contact Email"
+   locator: page.getByLabel('Contact Email', { exact: true })
+4. Click combobox "Stage"
+   locator: page.getByRole('combobox', { name: 'Stage', exact: true })
+5. Click option "Qualification"
+   locator: page.getByRole('option', { name: 'Qualification', exact: true })
+6. Check checkbox "Private"
+   locator: page.getByLabel('Private', { exact: true })
+   check state: isChecked()
+7. Enter "12" in input
+   locator: page.frameLocator('iframe[name="sb-frame"]').locator('[field="SBQQ__Quantity__c"]').locator('input')
+   GAP: The best recorded locator matches 2 elements, so it is not unique. Add a scope or a better locator.
+8. Enter "note" in textarea "Private Note"
+   GAP: The element is inside a closed shadow root (c-secret-note). Playwright cannot reach it.
+9. Click button "Save"
+   locator: page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true })
+   note: Visible only: 1 hidden copy also matches (never .first()).
+10. Spinner shown for 820 ms
+   wait/assert: wait until the spinner (lightning-spinner) is hidden or gone (it showed for 820 ms while recording). Never a fixed sleep.
+11. Toast (success) "Opportunity \"Acme - 200 Widgets\" was created."
+   wait/assert: wait for the toast (.slds-notify_toast) and assert its message equals "Opportunity \"Acme - 200 Widgets\" was created."; variant success: .slds-theme_success or .slds-theme--success on or inside the toast. Apply the dynamic-value rule if the text holds a value the test does not set.
+12. Check text of span "Qualification" equals "Qualification"
+   assert: textEquals "Qualification"
+   locator: page.getByText('Qualification', { exact: true })
+13. Check the URL contains "/lightning/r/Opportunity/"
+   assert: urlContains "/lightning/r/Opportunity/" (on the page URL)
+
+## Page fields (latest snapshot: label | API name | required | read-only | value)
+- Opportunity Name | Name | required | editable | 
+
+## Reference script
+None. Use the default conventions.
+
+Write the Playwright TypeScript tests for TC-001, TC-002 as one JSON object.

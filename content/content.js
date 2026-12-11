@@ -1,0 +1,1211 @@
+// Content script (classic, every frame): REC-01..04 event capture, REC-02 frames and shadow roots, REC-05 assert mode,
+// REC-06 auto observations, REC-13 interactions, REC-14 grid edits, SF-06 CPQ named steps and line editor snapshot,
+// SF-07 Revenue Cloud line editor, REC badge (section 5.3), SF-04 context and SF-05 record snapshot. Never receives the
+// Groq key.
+(function () {
+  'use strict';
+  if (globalThis.__twContentLoaded) return;
+  globalThis.__twContentLoaded = true;
+
+  const TW = globalThis.TW;
+  const L = TW.locators;
+  const M = TW.masking;
+  const O = TW.observe;
+  const A = TW.assertUi;
+  const I = TW.interactions;
+  const OWN_PREFIX = 'tracewright-';
+  const isTop = window === window.top;
+  const VALUE_MAX = 500;
+
+  const state = {
+    recording: false,
+    cfg: TW.sfConfig,
+    unstable: L.compileUnstable(TW.sfConfig.unstablePatterns),
+    sensitive: M.DEFAULT_SENSITIVE_FIELD_PATTERN,
+    maskAllTyped: false,
+    assertMode: false,
+  };
+
+  // ------------------------------------------------------------ messaging
+
+  function send(msg) {
+    try {
+      return chrome.runtime.sendMessage(msg).catch(() => null);
+    } catch {
+      // Extension reloaded: this script is orphaned. Stop quietly (NFR-04: no console errors).
+      teardown();
+      return Promise.resolve(null);
+    }
+  }
+
+  function applyState(msg) {
+    if (!msg || typeof msg !== 'object' || !('recording' in msg)) return;
+    if (msg.sfConfig) {
+      state.cfg = msg.sfConfig;
+      state.unstable = L.compileUnstable(msg.sfConfig.unstablePatterns);
+    }
+    if (msg.sensitiveFieldPattern) state.sensitive = msg.sensitiveFieldPattern;
+    state.maskAllTyped = !!msg.maskAllTyped;
+    const was = state.recording;
+    state.recording = !!msg.recording;
+    if (state.recording && !was) startObserving();
+    if (!state.recording && was) stopObserving();
+    setAssertMode(state.recording && !!msg.assertMode);
+    if (isTop) renderBadge(state.recording);
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || typeof msg.type !== 'string') return undefined;
+    if (msg.type === 'sw:ping') {
+      if (isTop) sendResponse({ ok: true });
+      return undefined;
+    }
+    if (msg.type === 'sw:state') {
+      applyState(msg);
+      setErrorCapture(state.recording && !!msg.captureErrors);
+      return undefined;
+    }
+    if (msg.type === 'sw:snapshot') {
+      if (!isTop) return undefined;
+      try { sendResponse(takeSnapshot()); } catch (e) { sendResponse({ error: String(e && e.message) }); }
+      return undefined;
+    }
+    return undefined;
+  });
+
+  // ------------------------------------------------------------ REC-02 frame path handshake
+
+  /** @type {Promise<object[]>} */
+  let framePathPromise = Promise.resolve([]);
+  let framePathValue = isTop ? [] : null;
+
+  if (!isTop) {
+    framePathPromise = new Promise((resolve) => {
+      const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      let tries = 0;
+      const onMsg = (e) => {
+        const d = e.data;
+        if (e.source !== window.parent || !d || d.__tw !== 'frame-path' || d.nonce !== nonce) return;
+        window.removeEventListener('message', onMsg, true);
+        clearInterval(timer);
+        framePathValue = Array.isArray(d.framePath) ? d.framePath : [];
+        resolve(framePathValue);
+      };
+      window.addEventListener('message', onMsg, true);
+      const ask = () => {
+        tries++;
+        try { window.parent.postMessage({ __tw: 'frame-hello', nonce }, '*'); } catch { /* detached */ }
+        if (tries > 20) {
+          clearInterval(timer);
+          window.removeEventListener('message', onMsg, true);
+          framePathValue = [{ selector: 'iframe', unresolved: true }];
+          resolve(framePathValue);
+        }
+      };
+      const timer = setInterval(ask, 300);
+      ask();
+    });
+  }
+
+  /** All roots (document + shadow roots, open and closed) under a starting root. */
+  function collectRoots(start) {
+    const out = [start];
+    for (let i = 0; i < out.length; i++) {
+      const r = out[i];
+      const walker = document.createTreeWalker(r, NodeFilter.SHOW_ELEMENT);
+      let n = walker.nextNode();
+      while (n) {
+        const sr = shadowOf(n);
+        if (sr) out.push(sr);
+        n = walker.nextNode();
+      }
+    }
+    return out;
+  }
+
+  /** Tracewright's own UI (REC badge, assert menu): never recorded, observed or snapshotted. */
+  function isOwnHost(el) {
+    return !!el && el.nodeType === 1 && el.tagName.toLowerCase().startsWith(OWN_PREFIX);
+  }
+
+  function shadowOf(el) {
+    if (isOwnHost(el)) return null;
+    if (el.shadowRoot) return el.shadowRoot;
+    if (!el.tagName.includes('-')) return null;
+    return L.openOrClosed(el);
+  }
+
+  function findIframeFor(sourceWindow) {
+    for (const r of collectRoots(document)) {
+      for (const f of r.querySelectorAll('iframe,frame')) {
+        if (f.contentWindow === sourceWindow) return f;
+      }
+    }
+    return null;
+  }
+
+  /** Describe an <iframe> for the child's framePath: the best CSS-capable candidate. */
+  function iframeEntry(frameEl) {
+    const ctx = { cfg: state.cfg, unstable: state.unstable };
+    const cands = L.buildCandidates(frameEl, ctx);
+    let selector = '';
+    const src = frameEl.getAttribute('src') || '';
+    let srcPath = '';
+    try { srcPath = src ? new URL(src, location.href).pathname : ''; } catch { srcPath = ''; }
+    const nm = frameEl.getAttribute('name');
+    const title = frameEl.getAttribute('title');
+    if (nm && !L.isUnstableValue(nm, state.unstable)) selector = `iframe[name="${L.cssAttr(nm)}"]`;
+    else if (title) selector = `iframe[title="${L.cssAttr(title)}"]`;
+    else if (frameEl.id && !L.isUnstableValue(frameEl.id, state.unstable)) selector = '#' + L.cssIdent(frameEl.id);
+    else if (srcPath && srcPath !== '/') selector = `iframe[src*="${L.cssAttr(srcPath)}"]`;
+    else {
+      const css = cands.find((c) => c.css);
+      selector = css ? css.css : 'iframe';
+    }
+    return {
+      selector,
+      src: srcPath,
+      title: title || '',
+      name: nm || '',
+      shadowPath: L.shadowPath(frameEl, state.unstable),
+      candidates: cands.slice(0, 3),
+    };
+  }
+
+  // AUTO-08 The verifier asks which frame this is (null until the handshake has answered).
+  TW.frame = { path: () => framePathValue };
+
+  // REC-09 Where masked fields are on screen, read by the worker (scripting.executeScript) just before a capture, so
+  // they are blacked out in the stored image. A field is masked when it is sensitive (SEC-02) or "Mask all typed
+  // values" is on. Plan assumption 3: a child frame holding a masked field is blacked out whole, using frameRect().
+  const EDITABLE = 'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="image"]),textarea,select,[contenteditable=""],[contenteditable="true"]';
+  const RECT_FIELDS_MAX = 400;
+  function maskedRects() {
+    const rects = [];
+    let seen = 0;
+    for (const r of collectRoots(document)) {
+      for (const el of r.querySelectorAll(EDITABLE)) {
+        if (++seen > RECT_FIELDS_MAX) break;
+        if (isOwnHost(el) || !L.isVisible(el)) continue;
+        const masked = state.maskAllTyped || M.isSensitiveField({
+          inputType: (el.getAttribute('type') || '').toLowerCase(), name: el.getAttribute('name') || '', id: el.id || '',
+          label: L.labelText(el) || '', ariaLabel: el.getAttribute('aria-label') || '', placeholder: el.getAttribute('placeholder') || '',
+        }, state.sensitive);
+        if (!masked) continue;
+        const b = el.getBoundingClientRect();
+        if (b.width > 0 && b.height > 0) rects.push({ x: b.left, y: b.top, w: b.width, h: b.height });
+      }
+    }
+    return { isTop, framePath: framePathValue, rects, viewport: { w: window.innerWidth, h: window.innerHeight } };
+  }
+  /** The viewport rectangle of a child frame named by its framePath selector (top document and shadow roots). */
+  function frameRect(selector) {
+    for (const r of collectRoots(document)) {
+      let el = null;
+      try { el = r.querySelector(selector); } catch { return null; }
+      if (el) { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; }
+    }
+    return null;
+  }
+  TW.screen = { maskedRects, frameRect };
+
+  // REC-10 Errors from the page's own world (content/errors-main.js, registered only while a recording with "Capture
+  // errors" runs). The nonce is handed over once per page; page scripts could read it (plan assumption 4), so errors
+  // are evidence, not proof.
+  const errorNonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  let errorsOn = false;
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.__tracewright !== 'page-error' || d.nonce !== errorNonce) return;
+    if (!state.recording || !errorsOn) return;
+    const kind = ['console', 'error', 'rejection'].includes(d.kind) ? d.kind : 'console';
+    emit('consoleError', null, () => ({ kind, message: String(d.message || '').slice(0, 300), auto: true }));
+  });
+  function setErrorCapture(on) {
+    errorsOn = !!on;
+    if (errorsOn) window.dispatchEvent(new CustomEvent('tracewright-errors-nonce', { detail: errorNonce }));
+  }
+  // The page-world script may install after the state arrived: it says so, and gets the nonce then.
+  window.addEventListener('tracewright-errors-ready', () => { if (errorsOn) setErrorCapture(true); });
+
+  window.addEventListener('message', async (e) => {
+    const d = e.data;
+    if (!d || d.__tw !== 'frame-hello' || typeof d.nonce !== 'string' || !e.source) return;
+    const frameEl = findIframeFor(e.source);
+    if (!frameEl) return;
+    const own = await framePathPromise;
+    const path = [...own, iframeEntry(frameEl)];
+    try { /** @type {Window} */ (e.source).postMessage({ __tw: 'frame-path', nonce: d.nonce, framePath: path }, '*'); } catch { /* gone */ }
+  }, true);
+
+  // ------------------------------------------------------------ REC badge (closed shadow root)
+
+  let badgeHost = null;
+  function renderBadge(on) {
+    if (!on) {
+      if (badgeHost) { badgeHost.remove(); badgeHost = null; }
+      return;
+    }
+    if (badgeHost && badgeHost.isConnected) return;
+    const mount = () => {
+      if (!state.recording || (badgeHost && badgeHost.isConnected)) return;
+      badgeHost = document.createElement('tracewright-rec-badge');
+      const root = badgeHost.attachShadow({ mode: 'closed' });
+      root.innerHTML = `<style>
+        :host { all: initial; position: fixed; top: 8px; right: 8px; z-index: 2147483647; pointer-events: none; }
+        span { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 system-ui, sans-serif; color: #fff;
+          background: #b42318; padding: 5px 8px; border-radius: 999px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+        i { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: p 1.2s infinite; }
+        @keyframes p { 50% { opacity: .3 } }
+        @media (prefers-reduced-motion: reduce) { i { animation: none } }
+      </style><span role="status" aria-label="Tracewright is recording"><i></i>REC</span>`;
+      (document.body || document.documentElement).appendChild(badgeHost);
+    };
+    if (document.body) mount();
+    else document.addEventListener('DOMContentLoaded', mount, { once: true });
+  }
+
+  // ------------------------------------------------------------ REC-02 shadow root registry
+
+  const attachedRoots = new Set();
+  const observers = [];
+  // REC-13: dblclick, native drag, pointer drag and hover; REC-14: focusin keeps a grid control's value before an edit.
+  const LISTENED = ['click', 'change', 'input', 'submit', 'keydown', 'dblclick', 'focusin', 'dragstart', 'drop', 'pointerdown', 'pointerup', 'pointerover', 'pointerout'];
+
+  function listen(target) {
+    for (const t of LISTENED) target.addEventListener(t, onEvent, true);
+  }
+  function unlisten(target) {
+    for (const t of LISTENED) target.removeEventListener(t, onEvent, true);
+  }
+
+  /**
+   * REC-02 Listen in a root and watch it for new shadow hosts. REC-06: the same observer feeds auto observations.
+   * `scanObs` is false for what is already on the page when recording starts (only changes are observations).
+   */
+  function attachRoot(root, scanObs) {
+    if (attachedRoots.has(root)) return;
+    attachedRoots.add(root);
+    if (root !== document) listen(root);
+    const mo = new MutationObserver((records) => {
+      try {
+        // Removals first, so a spinner that ends in this batch is recorded before what it revealed.
+        if (records.some((r) => r.removedNodes.length)) checkSpinners();
+        for (const rec of records) {
+          for (const n of rec.addedNodes) {
+            if (n.nodeType !== 1 || isOwnHost(n)) continue;
+            observeNode(n);
+            scanHosts(n, true);
+          }
+        }
+      } catch { /* never break the page (NFR-04) */ }
+    });
+    mo.observe(root, { childList: true, subtree: true });
+    observers.push(mo);
+    if (scanObs && root !== document) observeNode(root);
+    scanHosts(root, scanObs);
+  }
+
+  function scanHosts(start, scanObs) {
+    if (start.nodeType === 1) {
+      const sr = shadowOf(/** @type {Element} */ (start));
+      if (sr) attachRoot(sr, scanObs);
+    }
+    const walker = document.createTreeWalker(start, NodeFilter.SHOW_ELEMENT);
+    let n = walker.nextNode();
+    while (n) {
+      const sr = shadowOf(n);
+      if (sr) attachRoot(sr, scanObs);
+      n = walker.nextNode();
+    }
+  }
+
+  function startObserving() {
+    listen(document);
+    const go = () => { attachRoot(document, false); if (inCpqFrame()) scheduleLines(); };
+    if (document.documentElement) go();
+    else document.addEventListener('DOMContentLoaded', go, { once: true });
+  }
+
+  function stopObserving() {
+    unlisten(document);
+    for (const r of attachedRoots) if (r !== document) unlisten(r);
+    attachedRoots.clear();
+    for (const mo of observers.splice(0)) mo.disconnect();
+    spinners.clear();
+    if (spinnerTimer) { clearInterval(spinnerTimer); spinnerTimer = null; }
+    cancelHover();
+    pointerStart = null;
+    nativeDrag = null;
+    pendingCell = null;
+    picker.clicks = 0;
+    picker.opener = false;
+    lastUserStep = null;
+  }
+
+  function teardown() {
+    state.recording = false;
+    try { stopObserving(); } catch { /* ignore */ }
+    try { setAssertMode(false); } catch { /* ignore */ }
+    if (badgeHost) { badgeHost.remove(); badgeHost = null; }
+  }
+
+  // ------------------------------------------------------------ REC-06 auto observations
+
+  /** Spinner element -> {start, selector}. Shown and hidden are paired into one event with its duration. */
+  const spinners = new Map();
+  let spinnerTimer = null;
+  const observed = new WeakSet();
+  let lastToast = { text: '', at: 0 };
+
+  function emitObservation(o, ts) {
+    emit('observe', null, () => ({ ...o, auto: true, ...(ts ? { ts } : {}) }));
+  }
+
+  /** REC-06 Classify an added node against `sfConfig.observe` and record what it starts. */
+  function observeNode(node) {
+    if (!state.recording) return;
+    for (const hit of O.classify(node, state.cfg)) {
+      if (observed.has(hit.el)) continue;
+      observed.add(hit.el);
+      if (hit.kind === 'spinner') trackSpinner(hit.el, hit.selector);
+      else readLater(hit.kind, hit.el, hit.selector, 0);
+    }
+  }
+
+  /** Lightning fills toasts and dialogs after inserting them: read now, retry for up to about 1 s. */
+  function readLater(kind, el, selector, attempt) {
+    if (!state.recording || !el.isConnected) return;
+    const o = L.isVisible(el) ? O.readObservation(kind, el, state.cfg) : null;
+    if (!o) {
+      if (attempt < 8) setTimeout(() => readLater(kind, el, selector, attempt + 1), 120);
+      return;
+    }
+    if (kind === 'toast') {
+      // One toast can be rendered twice in a row (container and message re-render): keep the first.
+      if (o.text === lastToast.text && Date.now() - lastToast.at < 1000) return;
+      lastToast = { text: o.text, at: Date.now() };
+    }
+    emitObservation({ ...o, selector });
+  }
+
+  function trackSpinner(el, selector) {
+    if (!L.isVisible(el)) return; // a hidden spinner placeholder is not a wait
+    for (const s of spinners.keys()) if (s.contains(el) || el.contains(s)) return;
+    spinners.set(el, { start: Date.now(), selector });
+    if (!spinnerTimer) spinnerTimer = setInterval(checkSpinners, 150);
+  }
+
+  /** End spinners that were removed or hidden; one `observe` event each, with `durationMs`. */
+  function checkSpinners() {
+    for (const [el, s] of spinners) {
+      if (el.isConnected && L.isVisible(el)) continue;
+      spinners.delete(el);
+      emitObservation({ kind: 'spinner', durationMs: Date.now() - s.start, selector: s.selector }, s.start);
+      if (inCpqFrame()) scheduleLines(); // SF-06: Calculate and Save end with a spinner
+    }
+    if (!spinners.size && spinnerTimer) { clearInterval(spinnerTimer); spinnerTimer = null; }
+  }
+
+  // ------------------------------------------------------------ REC-05 assert mode
+
+  let assertUi = null;
+  let hoverFrame = 0;
+  const ASSERT_STOP = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup'];
+  // Elements an Alt+click lands on are climbed to the control they belong to (a span in a button is the button).
+  const ASSERT_CONTROL = 'button,a[href],input,select,textarea,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=option],[role=tab],[role=menuitem],[role=textbox],[role=spinbutton],[contenteditable=""],[contenteditable=true]';
+
+  function setAssertMode(on) {
+    if (on === state.assertMode) return;
+    state.assertMode = on;
+    if (on) {
+      for (const t of ASSERT_STOP) window.addEventListener(t, onAssertPointer, true);
+      window.addEventListener('pointermove', onAssertHover, { capture: true, passive: true });
+      window.addEventListener('scroll', hideOutline, { capture: true, passive: true });
+    } else {
+      for (const t of ASSERT_STOP) window.removeEventListener(t, onAssertPointer, true);
+      window.removeEventListener('pointermove', onAssertHover, true);
+      window.removeEventListener('scroll', hideOutline, true);
+      if (assertUi) { assertUi.remove(); assertUi = null; }
+    }
+  }
+
+  function ui() {
+    if (!assertUi) assertUi = A.createAssertUi({ hostTag: 'tracewright-assert', onRecord: recordAssert });
+    return assertUi;
+  }
+
+  function hideOutline() {
+    if (assertUi) assertUi.outline(null);
+  }
+
+  function assertTarget(raw) {
+    if (!raw || raw.nodeType !== 1) return null;
+    const ctl = raw.closest ? raw.closest(ASSERT_CONTROL) : null;
+    return ctl || raw;
+  }
+
+  /** The innermost element under a point, entering open and closed shadow roots. */
+  function deepElementFromPoint(x, y) {
+    let el = document.elementFromPoint(x, y);
+    for (let i = 0; el && i < 12; i++) {
+      if (isOwnHost(el)) return null;
+      const sr = shadowOf(el);
+      const inner = sr && sr.elementFromPoint ? sr.elementFromPoint(x, y) : null;
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el && !isOwnHost(el) ? el : null;
+  }
+
+  function onAssertHover(e) {
+    if (!state.assertMode || (assertUi && assertUi.isOpen())) return;
+    const x = e.clientX;
+    const y = e.clientY;
+    if (hoverFrame) return;
+    hoverFrame = requestAnimationFrame(() => {
+      hoverFrame = 0;
+      try {
+        const el = assertTarget(deepElementFromPoint(x, y));
+        ui().outline(el ? el.getBoundingClientRect() : null);
+      } catch { /* never break the page */ }
+    });
+  }
+
+  /**
+   * REC-05 Alt+click opens the menu. Caught on `window` in the capture phase and stopped there, so neither the page's
+   * handlers nor the recorder's own click listener run, and Chrome's Alt+click download does not happen.
+   */
+  function onAssertPointer(e) {
+    if (!state.recording || !state.assertMode) return;
+    if (isOwnUi(e)) return;
+    if (!e.altKey) {
+      if (e.type === 'pointerdown' && assertUi && assertUi.isOpen()) assertUi.dismiss();
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type !== 'click' || !e.isTrusted) return;
+    const el = assertTarget(realTarget(e));
+    if (!el) return;
+    const { clientX, clientY } = e;
+    const focusBack = document.activeElement;
+    // Read the state after this event: during a cancelled click a checkbox shows its toggled value until dispatch ends.
+    setTimeout(() => {
+      try { ui().open(assertInfo(el), clientX, clientY, focusBack); } catch { /* never break the page (NFR-04) */ }
+    }, 0);
+  }
+
+  /** REC-05 The element's current state, used to prefill the menu. */
+  function assertInfo(el) {
+    const desc = describe(el);
+    const tag = el.tagName.toLowerCase();
+    const type = (el.type || '').toLowerCase();
+    let value = '';
+    let hasValue = false;
+    if (tag === 'select') {
+      value = Array.from(el.selectedOptions || []).map((o) => L.cleanText(o.textContent)).join(', ');
+      hasValue = true;
+    } else if ((tag === 'input' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file'].includes(type)) || tag === 'textarea') {
+      value = el.value;
+      hasValue = true;
+    } else if (el.isContentEditable) {
+      value = el.innerText;
+      hasValue = true;
+    } else if (desc.role === 'combobox') {
+      value = L.cleanText(el.innerText != null ? el.innerText : el.textContent, A.EXPECTED_MAX);
+      hasValue = true;
+    }
+    const m = hasValue ? maskedValue(el, desc, value) : { value: '', masked: false };
+    const top = desc.candidates && desc.candidates[0];
+    const name = desc.label || desc.accessibleName || desc.text || desc.placeholder || desc.title || '';
+    return {
+      el,
+      label: `${desc.role || desc.tag}${name ? ` "${L.cleanText(name, 60)}"` : ''}`,
+      checkState: desc.checkState,
+      hasValue,
+      value: m.value,
+      masked: m.masked,
+      text: hasValue ? '' : L.cleanText(el.innerText != null ? el.innerText : el.textContent, A.EXPECTED_MAX),
+      checked: tag === 'input' ? !!el.checked : el.getAttribute('aria-checked') === 'true',
+      count: top ? top.matchCount : 1,
+      url: location.pathname,
+    };
+  }
+
+  /** REC-05 Record the `assert` event chosen in the menu. */
+  function recordAssert(r) {
+    const el = r.assertType === 'urlContains' ? null : r.info.el;
+    if (el && !el.isConnected) return;
+    const masked = r.assertType === 'valueEquals' && r.info.masked;
+    emit('assert', el, () => ({ assertType: r.assertType, expected: masked ? M.MASKED : r.expected, masked }));
+  }
+
+  // ------------------------------------------------------------ REC-01 event capture
+
+  const handled = new WeakSet();
+  const recordedValue = new WeakMap();
+
+  /** The real target, drilling into closed shadow roots by point or active element. */
+  function realTarget(e) {
+    const path = e.composedPath ? e.composedPath() : [];
+    let t = /** @type {any} */ (path[0] || e.target);
+    if (t && t.nodeType === 3) t = t.parentElement;
+    if (!t || t.nodeType !== 1) return null;
+    for (let i = 0; i < 12; i++) {
+      if (t.shadowRoot) break; // open root: composedPath already reached inside when the event came from there
+      const sr = L.openOrClosed(t);
+      if (!sr) break;
+      let inner = null;
+      if ((e.clientX || e.clientY) && sr.elementFromPoint) inner = sr.elementFromPoint(e.clientX, e.clientY);
+      if (!inner || inner === t) inner = sr.activeElement;
+      if (!inner || inner === t) break;
+      t = inner;
+    }
+    return t;
+  }
+
+  const INTERACTIVE = 'button,a[href],input,select,textarea,label,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=treeitem],[role=gridcell],[role=row],[contenteditable=""],[contenteditable=true]';
+
+  /** Climb (within the same root) to the element a user means to click: button, link, option... */
+  function interactiveAncestor(el) {
+    const found = el.closest ? el.closest(INTERACTIVE) : null;
+    return found || el;
+  }
+
+  function isTextEntry(el) {
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'textarea') return true;
+    if (el.isContentEditable) return true;
+    if (tag !== 'input') return false;
+    const type = (el.type || 'text').toLowerCase();
+    return ['text', 'email', 'tel', 'url', 'password', 'search', 'number', 'date', 'datetime-local', 'time', 'month', 'week'].includes(type);
+  }
+
+  function isOwnUi(e) {
+    const path = e.composedPath ? e.composedPath() : [];
+    return path.some((n) => isOwnHost(/** @type {any} */ (n)));
+  }
+
+  function describe(el) {
+    return L.describe(el, { cfg: state.cfg, unstable: state.unstable });
+  }
+
+  /** SEC-02 capture-time masking: sensitive fields and "mask all typed values". */
+  function maskedValue(el, desc, value) {
+    const info = { inputType: desc.inputType, name: el.getAttribute('name') || '', id: el.id || '', label: desc.label, ariaLabel: desc.ariaLabel, placeholder: desc.placeholder };
+    if (M.isSensitiveField(info, state.sensitive)) return { value: M.MASKED, masked: true };
+    if (state.maskAllTyped) return { value: M.MASKED, masked: true };
+    const v = String(value == null ? '' : value);
+    return { value: v.length > VALUE_MAX ? v.slice(0, VALUE_MAX) : v, masked: false };
+  }
+
+  function emit(type, el, extra) {
+    const desc = el ? describe(el) : null;
+    // REC-13: any other step ends a date-picker interaction.
+    // REC-06 / REC-10 automatic steps (observations, page errors) never end an interaction.
+    const autoStep = type === 'observe' || type === 'consoleError';
+    if (!autoStep && !(type === 'click' && picker.inPicker)) { picker.clicks = 0; picker.el = null; picker.opener = false; }
+    // Owner decision 28: the last user step, so a picker's opener click can be folded into "Pick date".
+    if (!autoStep) lastUserStep = { type, el, at: Date.now() };
+    const base = {
+      type,
+      ts: Date.now(),
+      url: location.href,
+      lang: document.documentElement ? document.documentElement.lang || '' : '',
+      frame: { isTop, url: location.href },
+      target: desc,
+      ...cpqScreenTag(),
+      ...extra(desc),
+    };
+    const go = (fp) => send({ type: 'cs:event', event: { ...base, framePath: fp } });
+    if (framePathValue) go(framePathValue);
+    else framePathPromise.then(go);
+  }
+
+  function valueOf(el) {
+    return el.isContentEditable ? el.innerText : el.value;
+  }
+
+  /** REC-01 change: one event per committed value (merging happens in the worker). */
+  function recordChange(el) {
+    if (cancelledEditors.has(el)) return;
+    if (commitSpecial(el)) return;
+    const v = valueOf(el);
+    if (recordedValue.get(el) === v) return;
+    recordedValue.set(el, v);
+    emit('change', el, (desc) => maskedValue(el, desc, v));
+  }
+
+  const editableTimers = new WeakMap();
+
+  /**
+   * Components (Lightning date pickers, lookups, comboboxes) commit values from script and dispatch a synthetic
+   * "change". Accept those only right after a real user gesture (transient activation); everything else must be trusted.
+   */
+  function acceptable(e) {
+    if (e.isTrusted) return true;
+    if (e.type !== 'change') return false;
+    const ua = navigator.userActivation;
+    return !!(ua && ua.isActive);
+  }
+
+  function onEvent(e) {
+    if (!state.recording || !acceptable(e) || handled.has(e)) return;
+    if (isOwnUi(e)) return;
+    const raw = realTarget(e);
+    if (!raw) return;
+    handled.add(e);
+    try {
+      switch (e.type) {
+        case 'click': return onClick(raw);
+        case 'change': return onChange(raw);
+        case 'input': return onInput(raw);
+        case 'submit': return emit('submit', raw, () => ({}));
+        case 'keydown': return onKeydown(/** @type {KeyboardEvent} */ (e), raw);
+        case 'dblclick': return onDblclick(raw);
+        case 'focusin': return onFocusIn(raw);
+        case 'dragstart': return onDragStart(raw);
+        case 'drop': return onDrop(raw);
+        case 'pointerdown': return onPointerDown(/** @type {PointerEvent} */ (e), raw);
+        case 'pointerup': return onPointerUp(/** @type {PointerEvent} */ (e));
+        case 'pointerover': return onPointerOver(raw);
+        case 'pointerout': return onPointerOut(/** @type {PointerEvent} */ (e));
+        default: return undefined;
+      }
+    } catch {
+      return undefined; // never break the page (NFR-04)
+    }
+  }
+
+  function onClick(raw) {
+    if (suppressClick) return; // the click that ends a pointer drag (same task as its pointerup)
+    cancelHover();
+    const el = interactiveAncestor(raw);
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute('role') || '';
+    if (tag === 'select' || tag === 'option') return;
+    if (tag === 'input' && ['checkbox', 'radio'].includes((el.type || '').toLowerCase())) return; // recorded as "check"
+    // REC-13 pickDate: clicks inside a date picker are tagged; a value change on its input folds them into one step.
+    const dp = I.datePickerOf(el, state.cfg);
+    if (dp) {
+      // Owner decision 28: the click just before the first picker click opened it when it was in the same date field.
+      if (picker.clicks === 0) {
+        const prev = lastUserStep;
+        picker.opener = !!(prev && prev.type === 'click' && prev.el && Date.now() - prev.at < 10000
+          && !I.datePickerOf(prev.el, state.cfg) && I.sameDateField(prev.el, dp, state.cfg));
+      }
+      picker.inPicker = true;
+      picker.clicks++;
+      picker.el = dp;
+      emit('click', el, () => ({ inDatePicker: true }));
+      picker.inPicker = false;
+      return;
+    }
+    if (isTextEntry(el) && role !== 'combobox') return; // recorded as "change"
+    if (tag === 'label') {
+      const ctl = /** @type {HTMLLabelElement} */ (el).control;
+      if (ctl) return; // the click is replayed on the control
+    }
+    // REC-14 inside a grid: the click that opens a cell editor is not a step; buttons and links keep the row context.
+    const gi = I.gridCellInfo(el, state.cfg);
+    if (gi && gi.row && !gi.isHeaderRow) {
+      if (I.isEditTrigger(el, state.cfg)) {
+        pendingCell = { info: gi, oldValue: cellValueOf(gi.cell, el), at: Date.now() };
+        return;
+      }
+      if (!isGridAction(el, tag, role)) return;
+      emit('click', el, () => ({ ...rowContext(gi), ...cpqAction(el) }));
+      return;
+    }
+    emit('click', el, () => cpqAction(el));
+  }
+
+  function onChange(el) {
+    const tag = el.tagName.toLowerCase();
+    // REC-13 upload: file names and sizes only, never contents.
+    if (tag === 'input' && (el.type || '').toLowerCase() === 'file') {
+      emit('upload', el, (desc) => {
+        const masked = maskedValue(el, desc, 'x').masked && !state.maskAllTyped;
+        const files = Array.from(el.files || []).slice(0, 20).map((f) => ({ name: masked ? M.MASKED : f.name, size: f.size }));
+        return { files, masked };
+      });
+      return;
+    }
+    if (tag === 'select') {
+      const sel = /** @type {HTMLSelectElement} */ (el);
+      const labels = Array.from(sel.selectedOptions || []).map((o) => L.cleanText(o.textContent));
+      emit('select', el, (desc) => {
+        const m = maskedValue(el, desc, sel.value);
+        return { value: m.value, label: m.masked ? M.MASKED : labels.join(', '), masked: m.masked };
+      });
+      return;
+    }
+    if (tag === 'input' && ['checkbox', 'radio'].includes((el.type || '').toLowerCase())) {
+      // REC-14: a data checkbox under a column header is a grid edit; a row-selection checkbox keeps its row.
+      const gi = I.gridCellInfo(el, state.cfg);
+      if (gi && gi.row && !gi.isHeaderRow && gi.column) {
+        emit('gridEdit', el, () => ({ ...rowContext(gi), column: gi.column, columnField: gi.columnField, oldValue: el.checked ? 'unchecked' : 'checked', newValue: el.checked ? 'checked' : 'unchecked' }));
+        if (inCpqFrame()) scheduleLines();
+        return;
+      }
+      emit('check', el, () => ({ checked: !!el.checked, ...(gi && gi.row && !gi.isHeaderRow ? rowContext(gi) : {}) }));
+      return;
+    }
+    if (isTextEntry(el) || tag === 'input') recordChange(el);
+  }
+
+  function onInput(el) {
+    // Rich text has no change event: commit after 600 ms of no typing.
+    if (!el.isContentEditable) return;
+    const host = el.closest('[contenteditable=""],[contenteditable=true]') || el;
+    clearTimeout(editableTimers.get(host));
+    editableTimers.set(host, setTimeout(() => recordChange(host), 600));
+  }
+
+  function onKeydown(e, el) {
+    if (!['Enter', 'Escape', 'Tab'].includes(e.key)) return;
+    // REC-14: keys inside a grid cell editor commit or cancel the edit; they are not steps of their own.
+    const gi = I.gridCellInfo(el, state.cfg);
+    const editing = (gi && gi.row && !gi.isHeaderRow) || inPendingGrid(gi);
+    if (editing && e.key === 'Escape') {
+      // Cancelled: Chrome may still fire "change" when the editor is removed; that is not a step.
+      pendingCell = null;
+      cancelledEditors.add(el);
+      return;
+    }
+    // Commit a pending value first so the step order is "enter value, press key".
+    if (isTextEntry(el)) recordChange(el);
+    if (editing && isTextEntry(el)) return;
+    emit('keydown', el, () => ({ key: e.key }));
+  }
+
+  // ------------------------------------------------------------ REC-13 / REC-14 / SF-06
+
+  let suppressClick = false;
+  /** @type {{el:Element, x:number, y:number, textEntry:boolean}|null} */
+  let pointerStart = null;
+  /** @type {{el:Element}|null} */
+  let nativeDrag = null;
+  /** @type {{el:Element, before:Set<Element>, timer:any, poll:any, done:boolean}|null} */
+  let hover = null;
+  const picker = { clicks: 0, el: /** @type {Element|null} */ (null), inPicker: false, opener: false };
+  /** @type {{type:string, el:Element|null, at:number}|null} */
+  let lastUserStep = null;
+  /** REC-14 a cell editor opened by an edit trigger (datatable pencil): the next change in that grid is its edit. */
+  let pendingCell = null;
+  /** REC-14 value of a grid control when it got focus, so the edit records old and new values. */
+  const gridOld = new WeakMap();
+  /** REC-14 editors cancelled with Escape (until they get focus again). */
+  const cancelledEditors = new WeakSet();
+
+  /**
+   * REC-14 Is a control the editor of the pending cell? The editor may sit outside the cell's grid element (a
+   * datatable renders its edit panel at table level), so nested grid roots count as the same grid.
+   */
+  function inPendingGrid(gi) {
+    if (!pendingCell) return false;
+    if (Date.now() - pendingCell.at > 120000) { pendingCell = null; return false; }
+    if (!gi) return true;
+    if (gi.row) return false;
+    const p = pendingCell.info.grid;
+    return gi.grid === p || gi.grid.contains(p) || p.contains(gi.grid);
+  }
+
+  function rowContext(gi) {
+    return { rowKey: gi.rowKey, rowKeyFrom: gi.rowKeyFrom, rowKeyColumn: gi.rowKeyColumn, rowLabel: gi.rowLabel, gridName: gi.gridName };
+  }
+
+  function isGridAction(el, tag, role) {
+    return tag === 'button' || tag === 'a' || ['button', 'link', 'menuitem', 'tab', 'option'].includes(role);
+  }
+
+  /** REC-14 a cell's value without the edit trigger's own text. */
+  function cellValueOf(cell, trigger) {
+    if (!cell) return '';
+    const ctl = cell.querySelector && cell.querySelector('input,select,textarea');
+    if (ctl) return I.controlValue(ctl);
+    const clone = cell.cloneNode(true);
+    for (const n of clone.querySelectorAll('button,.slds-assistive-text')) n.remove();
+    return I.clean(clone.textContent);
+  }
+
+  /**
+   * REC-13 / REC-14 Commit a value as a date pick or a grid edit instead of a plain change. Returns true when handled.
+   */
+  function commitSpecial(el) {
+    const v = valueOf(el);
+    if (picker.clicks > 0 && picker.el && I.sameDateField(el, picker.el, state.cfg)) {
+      if (recordedValue.get(el) === v) return true;
+      recordedValue.set(el, v);
+      const n = picker.clicks;
+      const opener = picker.opener;
+      emit('pickDate', el, (desc) => ({ ...maskedValue(el, desc, v), pickerClicks: n, ...(opener ? { foldOpener: true } : {}) }));
+      return true;
+    }
+    const gi = I.gridCellInfo(el, state.cfg);
+    if (gi && gi.row && !gi.isHeaderRow) return recordGridEdit(el, gi, null);
+    if (inPendingGrid(gi)) {
+      const p = pendingCell;
+      pendingCell = null;
+      return recordGridEdit(el, p.info, p.oldValue);
+    }
+    return false;
+  }
+
+  /** REC-14 One gridEdit with old and new values; nothing when the value did not change. */
+  function recordGridEdit(el, gi, oldOverride) {
+    const newV = I.controlValue(el);
+    const oldV = oldOverride != null ? oldOverride : gridOld.has(el) ? gridOld.get(el) : String(el.defaultValue ?? '');
+    if (newV === oldV) return true;
+    gridOld.set(el, newV);
+    recordedValue.set(el, valueOf(el));
+    emit('gridEdit', el, (desc) => {
+      const m = maskedValue(el, desc, newV);
+      return {
+        ...rowContext(gi),
+        column: gi.column || desc.label || desc.accessibleName || '',
+        columnField: gi.columnField,
+        oldValue: m.masked ? M.MASKED : oldV,
+        newValue: m.value,
+        masked: m.masked,
+      };
+    });
+    if (inCpqFrame()) scheduleLines();
+    return true;
+  }
+
+  function onFocusIn(raw) {
+    cancelledEditors.delete(raw);
+    const tag = raw.tagName.toLowerCase();
+    if (!['input', 'select', 'textarea'].includes(tag) || gridOld.has(raw)) return;
+    const gi = I.gridCellInfo(raw, state.cfg);
+    if (gi && gi.row) gridOld.set(raw, I.controlValue(raw));
+  }
+
+  /** REC-13 dblclick: the worker folds the two clicks before it into this step. */
+  function onDblclick(raw) {
+    const el = interactiveAncestor(raw);
+    if (I.gridCellInfo(el, state.cfg) && !isGridAction(el, el.tagName.toLowerCase(), el.getAttribute('role') || '')) return; // opens a cell editor
+    emit('dblclick', el, () => ({}));
+  }
+
+  /** REC-13 hover: the pointer rests 600 ms on a candidate and a menu, tooltip or dialog appears within 1 s. */
+  function onPointerOver(raw) {
+    if (state.assertMode) return;
+    const cand = I.hoverCandidate(raw);
+    if (!cand || (hover && hover.el === cand)) return;
+    cancelHover();
+    const before = new Set(I.visiblePopups([...attachedRoots], L.isVisible, isOwnHost));
+    const h = { el: cand, before, timer: null, poll: null, done: false };
+    h.timer = setTimeout(() => {
+      const until = Date.now() + I.HOVER_POPUP_MS;
+      h.poll = setInterval(() => {
+        if (hover !== h || h.done) { clearInterval(h.poll); return; }
+        const fresh = I.visiblePopups([...attachedRoots], L.isVisible, isOwnHost).filter((p) => !h.before.has(p));
+        if (fresh.length) {
+          h.done = true;
+          clearInterval(h.poll);
+          emit('hover', h.el, () => ({ popup: fresh[0].getAttribute('role') }));
+        } else if (Date.now() > until) clearInterval(h.poll);
+      }, 100);
+    }, I.HOVER_REST_MS);
+    hover = h;
+  }
+
+  function onPointerOut(e) {
+    if (!hover) return;
+    const to = /** @type {any} */ (e.relatedTarget);
+    if (to && hover.el.contains(to)) return;
+    if (hover.done) { hover = null; return; }
+    cancelHover();
+  }
+
+  function cancelHover() {
+    if (!hover) return;
+    clearTimeout(hover.timer);
+    clearInterval(hover.poll);
+    hover = null;
+  }
+
+  /** REC-13 drag: native drag and drop. */
+  function onDragStart(raw) {
+    cancelHover();
+    pointerStart = null;
+    nativeDrag = { el: raw.closest('[draggable="true"],[role=listitem],li,[role=row]') || interactiveAncestor(raw) };
+  }
+
+  function dropTargetOf(raw) {
+    return raw.closest('[role=listitem],li,[role=row],[role=gridcell],[role=region],[role=list],[aria-dropeffect],[dropzone]') || raw;
+  }
+
+  function onDrop(raw) {
+    if (!nativeDrag) return;
+    const src = nativeDrag.el;
+    nativeDrag = null;
+    const target = dropTargetOf(raw);
+    if (target === src || src.contains(target)) return;
+    emit('drag', src, () => ({ dropTarget: describe(target), method: 'native' }));
+  }
+
+  /** REC-13 pointer drag: pointerdown, then pointerup on another element more than 30 px away (no text selected). */
+  function onPointerDown(e, raw) {
+    cancelHover();
+    nativeDrag = null;
+    if (e.button !== 0) { pointerStart = null; return; }
+    const el = raw.closest('[draggable="true"],[role=listitem],li,[role=row]') || interactiveAncestor(raw);
+    pointerStart = { el, x: e.clientX, y: e.clientY, textEntry: isTextEntry(raw) || isTextEntry(el) };
+  }
+
+  function onPointerUp(e) {
+    const s = pointerStart;
+    pointerStart = null;
+    if (!s || nativeDrag || s.textEntry) return;
+    if (I.distance(s, { x: e.clientX, y: e.clientY }) <= I.DRAG_MIN_PX) return;
+    const sel = window.getSelection ? String(window.getSelection()) : '';
+    if (sel.trim()) return;
+    const under = deepElementFromPoint(e.clientX, e.clientY);
+    if (!under) return;
+    const target = dropTargetOf(under);
+    if (target === s.el || s.el.contains(target) || target.contains(s.el)) return;
+    // Chrome dispatches the click right after pointerup in the same task: ignore only that one.
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
+    emit('drag', s.el, () => ({ dropTarget: describe(target), method: 'pointer' }));
+  }
+
+  /** SF-06 Is this frame the CPQ Quote Line Editor? */
+  function inCpqFrame() {
+    return I.isCpqFrame(location, state.cfg);
+  }
+
+  function cpqScreenTag() {
+    if (!state.recording || !inCpqFrame()) return {};
+    const screen = I.cpqScreen([...attachedRoots], state.cfg, L.isVisible);
+    return screen ? { cpqScreen: screen } : {};
+  }
+
+  /** SF-06 A click on a configured line editor action is recorded as that named step. */
+  function cpqAction(el) {
+    if (!inCpqFrame()) return {};
+    const screen = I.cpqScreen([...attachedRoots], state.cfg, L.isVisible);
+    const name = I.matchCpqAction(L.accessibleName(el), (s) => el.matches(s), screen, state.cfg.cpq);
+    if (name) scheduleLines();
+    return name ? { cpqAction: name } : {};
+  }
+
+  /** SF-06 Line editor snapshot from this frame, debounced, sent to the worker. */
+  let linesTimer = null;
+  function scheduleLines() {
+    clearTimeout(linesTimer);
+    linesTimer = setTimeout(() => {
+      if (!state.recording) return;
+      try {
+        const grid = I.lineEditorGrid([...attachedRoots], state.cfg, L.isVisible);
+        if (!grid) return;
+        const snap = I.lineSnapshot(grid, state.cfg, L.isVisible);
+        if (snap && snap.lines.length) send({ type: 'cs:lines', snapshot: { ...snap, product: 'cpq', url: location.href } });
+      } catch { /* never break the page (NFR-04) */ }
+    }, 800);
+  }
+
+  // ------------------------------------------------------------ SF-04 / SF-05 snapshot (top frame)
+
+  function visible(el) {
+    if (el.checkVisibility) return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function firstText(roots, selectors) {
+    for (const sel of selectors) {
+      for (const r of roots) {
+        let list;
+        try { list = r.querySelectorAll(sel); } catch { continue; }
+        for (const el of list) {
+          if (!visible(el)) continue;
+          const t = L.cleanText(el.getAttribute('title') || el.innerText || el.textContent);
+          if (t) return t;
+        }
+      }
+    }
+    return '';
+  }
+
+  function allTexts(roots, selectors, cap) {
+    const out = [];
+    for (const sel of selectors) {
+      for (const r of roots) {
+        let list;
+        try { list = r.querySelectorAll(sel); } catch { continue; }
+        for (const el of list) {
+          if (out.length >= cap) return out;
+          if (!visible(el)) continue;
+          const t = L.cleanText(L.accessibleName(el) || el.getAttribute('title') || el.textContent);
+          if (t && !out.includes(t)) out.push(t);
+        }
+      }
+    }
+    return out;
+  }
+
+  function fieldValue(container) {
+    const input = container.querySelector('input:not([type=hidden]),select,textarea');
+    if (input) {
+      if (input.tagName === 'SELECT') {
+        return { value: Array.from(input.selectedOptions || []).map((o) => L.cleanText(o.textContent)).join(', '), input };
+      }
+      if (input.type === 'checkbox' || input.type === 'radio') return { value: input.checked ? 'checked' : 'unchecked', input };
+      return { value: input.value, input };
+    }
+    for (const sel of state.cfg.field.value) {
+      const v = container.querySelector(sel);
+      if (v) return { value: L.cleanText(v.innerText || v.textContent, 200), input: null };
+    }
+    return { value: '', input: null };
+  }
+
+  function matchesAny(container, selectors) {
+    return selectors.some((s) => { try { return !!container.querySelector(s) || container.matches(s); } catch { return false; } });
+  }
+
+  /** SF-05 visible record fields, capped at 120. */
+  function recordFields(roots) {
+    const cfg = state.cfg;
+    const attr = cfg.selectionNameAttr;
+    const fields = [];
+    const seen = new Set();
+    const covered = new Set();
+    for (const r of roots) {
+      let list;
+      try { list = r.querySelectorAll(`[${attr}^="${L.cssAttr(cfg.recordFieldPrefix)}"]`); } catch { continue; }
+      for (const c of list) {
+        if (fields.length >= 120) return fields;
+        if (!visible(c)) continue;
+        const tsn = c.getAttribute(attr);
+        if (seen.has(tsn)) continue;
+        seen.add(tsn);
+        const rest = tsn.slice(cfg.recordFieldPrefix.length);
+        const dot = rest.indexOf('.');
+        const object = dot > 0 ? rest.slice(0, dot) : '';
+        const apiName = dot > 0 ? rest.slice(dot + 1) : rest;
+        let label = '';
+        for (const sel of cfg.field.label) {
+          const l = c.querySelector(sel);
+          if (l) { label = L.cleanText(l.innerText || l.textContent).replace(/^\*\s*/, ''); break; }
+        }
+        const { value, input } = fieldValue(c);
+        if (input) covered.add(input);
+        const readOnly = input ? !!(input.readOnly || input.disabled) : !matchesAny(c, cfg.field.editButton);
+        const required = matchesAny(c, cfg.field.required);
+        const sensitive = M.isSensitiveField({ inputType: input ? input.type : '', name: apiName, label }, state.sensitive);
+        fields.push({ label, apiName, object, required, readOnly, value: sensitive ? M.MASKED : L.cleanText(value, 200) });
+      }
+    }
+    // Fallback: labelled form controls outside data-target-selection-name containers (forms, modals).
+    for (const r of roots) {
+      let list;
+      try { list = r.querySelectorAll('input:not([type=hidden]):not([type=button]):not([type=submit]),select,textarea'); } catch { continue; }
+      for (const input of list) {
+        if (fields.length >= 120) return fields;
+        if (covered.has(input) || !visible(input)) continue;
+        const label = L.labelText(input);
+        if (!label) continue;
+        const key = 'label:' + label;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        let value = input.value;
+        if (input.tagName === 'SELECT') value = Array.from(input.selectedOptions || []).map((o) => L.cleanText(o.textContent)).join(', ');
+        if (input.type === 'checkbox' || input.type === 'radio') value = input.checked ? 'checked' : 'unchecked';
+        const sensitive = M.isSensitiveField({ inputType: input.type, name: input.name, id: input.id, label }, state.sensitive);
+        fields.push({
+          label, apiName: '', object: '', required: !!(input.required || input.getAttribute('aria-required') === 'true'),
+          readOnly: !!(input.readOnly || input.disabled), value: sensitive ? M.MASKED : L.cleanText(value, 200),
+        });
+      }
+    }
+    return fields;
+  }
+
+  function visibleButtons(roots, cap) {
+    const out = [];
+    for (const r of roots) {
+      let list;
+      try { list = r.querySelectorAll('button,[role=button],input[type=button],input[type=submit]'); } catch { continue; }
+      for (const b of list) {
+        if (out.length >= cap) return out;
+        if (isOwnHost(b) || !visible(b)) continue;
+        const name = L.accessibleName(b);
+        if (name && !out.includes(name)) out.push(name);
+      }
+    }
+    return out;
+  }
+
+  function visibleLinks(roots, cap) {
+    const out = [];
+    const seen = new Set();
+    for (const r of roots) {
+      let list;
+      try { list = r.querySelectorAll('a[href]'); } catch { continue; }
+      for (const a of list) {
+        if (out.length >= cap) return out;
+        if (!visible(a)) continue;
+        const href = a.getAttribute('href') || '';
+        if (/^javascript:/i.test(href)) continue;
+        const text = L.accessibleName(a);
+        if (!text) continue;
+        let path = '';
+        try { const u = new URL(href, location.href); path = u.origin === location.origin ? u.pathname : u.origin + u.pathname; } catch { path = ''; }
+        const k = text + '|' + path;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ text, href: path });
+      }
+    }
+    return out;
+  }
+
+  /** SF-04 context + SF-05 snapshot. NFR-02 caps: fields 120, links 40, buttons 60, text 80. */
+  function takeSnapshot() {
+    const t0 = performance.now();
+    const roots = collectRoots(document);
+    const cfg = state.cfg;
+    const urlCtx = TW.sfUrl.parseSfUrl(location.href, cfg);
+    const c = cfg.context;
+    const context = {
+      ...urlCtx,
+      recordName: firstText(roots, c.recordName),
+      appName: firstText(roots, c.appName),
+      activeTab: firstText(roots, c.activeTab),
+      pathCurrent: firstText(roots, c.pathCurrent),
+      pathStages: allTexts(roots, c.pathStages, 15),
+      lang: document.documentElement.lang || '',
+      quickActions: allTexts(roots, c.quickActions, 20),
+      relatedLists: allTexts(roots, c.relatedLists, 30),
+    };
+    // SF-07 Revenue Cloud: a line editor grid on a Quote, Order, Contract or Asset page (owner decision 20: verify).
+    let lineEditor = null;
+    if ((cfg.revenueCloud.objects || []).includes(context.objectApiName)) {
+      const grid = I.revenueCloudGrid(roots, cfg, L.isVisible);
+      if (grid) {
+        context.product = 'revenue-cloud';
+        try { lineEditor = I.lineSnapshot(grid, cfg, L.isVisible); } catch { lineEditor = null; }
+      }
+    }
+    return {
+      url: location.href,
+      title: L.cleanText(document.title),
+      context,
+      lineEditor,
+      fields: recordFields(roots),
+      buttons: visibleButtons(roots, 60),
+      links: visibleLinks(roots, 40),
+      durationMs: Math.round(performance.now() - t0),
+    };
+  }
+
+  // ------------------------------------------------------------ start
+
+  send({ type: 'cs:hello', top: isTop, url: location.href }).then((m) => { applyState(m); if (m) setErrorCapture(state.recording && !!m.captureErrors); });
+})();

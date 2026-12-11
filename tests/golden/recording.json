@@ -1,0 +1,92 @@
+{
+  "format": "tracewright-recording",
+  "version": 1,
+  "exportedAt": "2026-12-04T10:00:00.000Z",
+  "valuesMasked": true,
+  "recording": {
+    "id": "rec-1",
+    "name": "Opportunity edit",
+    "tags": [
+      "smoke"
+    ],
+    "org": {
+      "host": "acme--uat.sandbox.lightning.force.com",
+      "orgType": "Sandbox"
+    },
+    "lang": "en-US",
+    "startedAt": 1796376600000,
+    "stoppedAt": 1796376900000,
+    "events": [
+      {
+        "id": "e1",
+        "type": "navigate",
+        "url": "https://acme--uat.sandbox.lightning.force.com/lightning/r/Opportunity/006Hn00000AbCdEIAV/view",
+        "ts": 1,
+        "framePath": [],
+        "target": null
+      },
+      {
+        "id": "e2",
+        "type": "change",
+        "value": "<EMAIL_1>",
+        "target": {
+          "tag": "input",
+          "label": "Email",
+          "candidates": []
+        },
+        "ts": 2,
+        "comment": "use a new contact"
+      },
+      {
+        "id": "e3",
+        "type": "change",
+        "value": "<MASKED>",
+        "masked": true,
+        "target": {
+          "tag": "input",
+          "label": "Password"
+        },
+        "ts": 3
+      },
+      {
+        "id": "e4",
+        "type": "note",
+        "text": "Ask the approver by phone <PHONE_1>",
+        "ts": 4
+      },
+      {
+        "id": "e5",
+        "type": "click",
+        "target": {
+          "role": "button",
+          "accessibleName": "Save"
+        },
+        "ts": 5,
+        "ignored": true
+      }
+    ],
+    "snapshots": [
+      {
+        "url": "https://x/a",
+        "takenAt": 10,
+        "context": {
+          "objectApiName": "Opportunity"
+        },
+        "fields": []
+      }
+    ],
+    "warnings": [],
+    "dropped": 0,
+    "contextOverride": null,
+    "lineSnapshot": null,
+    "detectedProduct": "",
+    "story": {
+      "text": "As a rep I update contacts.\nAC1: Email is saved"
+    },
+    "runningUser": {
+      "profile": "Sales User",
+      "permissionSets": "CPQ User",
+      "role": ""
+    }
+  }
+}

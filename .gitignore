@@ -1,0 +1,15 @@
+.env
+.env.*
+*.key
+node_modules/
+test-results/
+playwright-report/
+.claude/
+
+# Working documents: kept locally, not published
+CLAUDE.md
+PROGRESS.md
+docs/phase-*-plan.md
+docs/phase-*-report.md
+docs/phase-7-improvements.md
+docs/screenshots/

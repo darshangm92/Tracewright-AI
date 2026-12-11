@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tracewright AI</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#tabpanels">Skip to content</a>
+  <header class="app-header">
+    <div class="brand">
+      <img src="../icons/icon32.png" width="20" height="20" alt="">
+      <h1 id="app-name">Tracewright AI</h1>
+    </div>
+    <div class="header-status">
+      <span id="org-badge" class="badge badge-none" title="Org type of the page in this tab">Not Salesforce</span>
+      <button id="key-pill" type="button" class="pill">Groq key: …</button>
+    </div>
+  </header>
+  <div id="prod-bar" class="bar bar-warning" role="alert" hidden></div>
+  <div id="job-bar" class="bar bar-job" role="status" aria-live="polite" hidden>
+    <span class="spinner" aria-hidden="true"></span>
+    <span id="job-text">Working…</span>
+    <button id="job-cancel" type="button" class="btn btn-small">Cancel</button>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Sections" id="tablist"></nav>
+  <main id="tabpanels" tabindex="-1"></main>
+
+  <div id="announcer" class="visually-hidden" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

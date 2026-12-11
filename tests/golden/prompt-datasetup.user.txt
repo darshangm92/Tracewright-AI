@@ -1,0 +1,17 @@
+## Salesforce context
+- Org type: Sandbox
+- Object: Opportunity
+
+## Objects with metadata (the only objects and fields you may use)
+### Account (Account): 1 of 1 fields
+- Account Name (Name, string 255): required on create
+
+## Recorded steps
+1. Enter "Acme" in textbox "Account Name"
+
+## Test cases
+### TC-001: Create
+Preconditions: Account exists
+Test data: Name: Acme
+
+Propose the records as the JSON object described.

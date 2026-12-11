@@ -1,0 +1,19 @@
+Tracewright export profile: Xray Cloud (Test Case Importer)
+Status: Built against published Xray Cloud requirements; not tenant-confirmed. Not for Xray Server / Data Center.
+File: x.csv (2 tests, one row per step; Issue ID repeats on every row).
+Xray import data, not spreadsheet-safe (owner decision 44). Values are exact, including cells that start with = + - @. Import the file as downloaded; opening and resaving it in a spreadsheet application may alter values or evaluate formula-like cells.
+Encoding UTF-8 with a byte order mark; comma delimiter; every cell quoted, inner quotes doubled; line breaks inside cells.
+
+Map these columns in the import wizard:
+- Issue ID -> Issue Id (required: rows with the same value form one test) (from: Case ID)
+- Summary -> Summary (required) (from: Title)
+- Test Type -> Test Type (required; the value is Manual) (from: Fixed text "Manual")
+- Priority -> Priority (the values must match your Jira priorities) (from: Priority)
+- Labels -> Labels (Jira labels have no spaces; set the comma as the multi-value delimiter) (from: Tags as labels (spaces become _), comma-separated)
+- Description -> Description (from: Description (preconditions, data setup, criteria, expected result))
+- Action -> Action (manual test step) (from: Step action)
+- Data -> Data (manual test step) (from: Test data (on the first step row))
+- Result -> Expected Result (manual test step) (from: Step expected result)
+
+Xray Cloud: Test Case Importer > CSV. Map Issue Id, Summary and Test Type (required). Rows with the same Issue Id become one test; the Action, Data and Result columns are its manual steps. Preconditions are in the Description; they do not create Precondition issues.
+Record the mapping that worked in docs/sandbox-validation.md (section I) so this profile can be marked tenant-confirmed.

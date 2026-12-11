@@ -1,0 +1,11 @@
+﻿"ID","Title","Module","Salesforce Object","Type","Priority","Tags","Acceptance Criteria","Preconditions","Data Setup","Test Data","Steps","Step Expected Results","Expected Result","Automation Candidate","Review Score"
+"TC-001","Create an opportunity with all required fields","Opportunities","Opportunity","Functional","High","smoke, opportunity","AC-1","User can create opportunities
+Account ""Acme Corp"" exists","Account ""Acme Corp""","Opportunity Name = Acme - 200 Widgets
+Stage = Qualification","1. Click ""New"" on the Opportunities list view
+2. Enter ""Acme - 200 Widgets"" in ""Opportunity Name""
+3. Click ""Save""","1. The ""New Opportunity"" dialog opens
+2. The value is shown
+3. Toast ""Opportunity ""Acme - 200 Widgets"" was created."" appears","The opportunity record page opens with Stage ""Qualification""","Yes - Stable, repeatable flow",""
+"TC-002","'=SUM(A1) formula-like title | with a pipe","Opportunities","Opportunity","Negative","Medium","","","","","'-5 discount
+@mention","1. Leave ""Opportunity Name"" empty and click ""Save"". This step text is deliberately long so that the plain text export has to wrap it across more than one line of output.","1. Error ""Complete this field."" under ""Opportunity Name""
+and a page-level error","'+ The record is not saved — Ünïcödé ✓","No",""

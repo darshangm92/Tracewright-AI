@@ -1,0 +1,47 @@
+## Target
+- Framework: Playwright
+- Language: TypeScript
+- Output structure: page objects
+- Data-driven: yes
+- Login strategy: frontdoor
+
+## Page classes (computed from the recording; use these names and paths)
+- OpportunityNewPage (new-record, Opportunity): pages/OpportunityNewPage.ts; owns recorded steps 1, 2
+
+## Cases with the same steps (computed in code)
+- G1: TC-001, TC-002
+
+## Salesforce context
+- Object: Opportunity
+
+## Selected test cases (3)
+### TC-001 Create Acme (TC-001) (Functional, High)
+Test data: Opportunity Name = Acme
+Steps:
+1. Open "New Opportunity" => The dialog opens
+2. Enter "Acme" in "Opportunity Name" and click "Save" => Saved
+Expected result: Toast "Acme was created." appears
+
+### TC-002 Create Globex (TC-002) (Functional, High)
+Test data: Opportunity Name = Globex
+Steps:
+1. Open "New Opportunity" => The dialog opens
+2. Enter "Globex" in "Opportunity Name" and click "Save" => Saved
+Expected result: Toast "Globex was created." appears
+
+### TC-003 Create Initech (TC-003) (Functional, High)
+Test data: Opportunity Name = Initech
+Steps:
+1. Click "Save" without a name => Error
+Expected result: Toast "Initech was created." appears
+
+## Recorded steps (2)
+1. Navigate to /lightning/o/Opportunity/new
+   url: https://acme.lightning.force.com/lightning/o/Opportunity/new
+2. Click button "Save"
+   locator: page.getByRole('button', { name: 'Save', exact: true })
+
+## Reference script
+None. Use the default conventions.
+
+Write the Playwright TypeScript tests for TC-001, TC-002, TC-003 as one JSON object.

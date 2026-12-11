@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in (fixture)</title></head>
+<body style="font:14px system-ui,sans-serif;margin:24px;max-width:320px">
+  <!-- AUTO-05 / owner decision 17 fixture: a generic sign-in form with the standard login form ids from
+       sfConfig.login.form (#username, #password, #Login). No Salesforce assets or branding. -->
+  <h1>Sign in</h1>
+  <form id="login-form">
+    <p><label for="username">Username</label><br><input id="username" name="username" type="text" autocomplete="off"></p>
+    <p><label for="password">Password</label><br><input id="password" name="pw" type="password" autocomplete="off"></p>
+    <p><input id="Login" name="Login" type="submit" value="Log In"></p>
+  </form>
+  <script>
+    document.getElementById('login-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      location.href = '/lightning/o/Opportunity/new';
+    });
+  </script>
+</body>
+</html>

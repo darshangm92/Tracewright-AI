@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture CRM</title>
+  <link rel="stylesheet" href="/test-pages/app.css">
+  <script src="/test-pages/components.js"></script>
+  <script src="/test-pages/app.js" defer></script>
+</head>
+<body>
+  <!-- Lightning-like fixture. Mimics markup patterns only: no Salesforce assets, names or branding. -->
+  <div class="slds-context-bar">
+    <span class="appName"><span title="Sales">Sales</span></span>
+    <nav aria-label="Main">
+      <a href="/lightning/o/Opportunity/list?filterName=Recent" data-nav>Opportunities</a>
+      <a href="/lightning/o/Opportunity/new" data-nav>New Opportunity</a>
+      <a href="/apex/sbqq__sb?id=a0x000000000001AAA" data-nav>Quote Line Editor</a>
+      <a href="/errors" data-nav>Errors page</a>
+    </nav>
+  </div>
+  <main id="app"></main>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="spinner-host"></div>
+</body>
+</html>

@@ -1,0 +1,4 @@
+﻿"AC ID","Criterion","Status","Covered by","TC-001","TC-002","TC-003"
+"AC-1","Required fields are enforced","Covered","TC-001, TC-003","X","","X"
+"AC-2","Discounts above 50% need approval","Covered","TC-003","","","X"
+"AC-3","'=Formula-like criterion","Not covered","","","",""

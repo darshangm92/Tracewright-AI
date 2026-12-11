@@ -1,0 +1,17 @@
+## Target
+- Framework: Playwright
+- Language: TypeScript
+
+## Broken locator
+{"id":"L2","intent":"Save","strategy":"css","value":"[data-testid=\"save-opp\"]","framePath":[],"shadowPath":[],"usedIn":["tests/opportunity"]}
+Intent: Save
+Result on the page: No match: 0 matches
+
+## Code lines that use it
+opportunity.spec.ts:1: await page.locator('[data-testid="save-opp"]').click();
+opportunity.spec.ts:2: await page.locator('[data-testid="save-opp"]').isVisible();
+
+## Page area snapshot (fresh, from the frame the locator belongs to)
+{"url":"https://acme.lightning.force.com/lightning/o/Opportunity/new","matchCount":0,"matches":[],"nearby":[{"tag":"button","role":"button","accessibleName":"Save","testAttributes":{"data-testid":"save-opportunity"},"text":"Save","visible":true,"candidates":[]},{"tag":"input","label":"Contact Email","text":"","placeholder":"jane@acme.com"}]}
+
+Return the fix for L2 as one JSON object.

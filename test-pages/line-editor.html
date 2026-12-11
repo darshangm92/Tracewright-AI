@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Line editor fixture</title>
+  <style>body { font: 14px/1.4 system-ui, sans-serif; margin: 8px; }</style>
+</head>
+<body>
+  <!-- TEST-02 / SF-06 cross-origin line editor fixture (second port), served at /apex/sbqq__sb?frame=1 like a quote line
+       editor in a Visualforce frame. It copies markup PATTERNS only (custom elements with shadow roots, the field API
+       name in a `field` attribute, button labels inside a child element, a hidden mobile copy, line actions without
+       text), with no vendor assets or branding. Real markup is not confirmed (owner decision 20). -->
+  <sb-line-editor></sb-line-editor>
+  <script>
+  (function () {
+    'use strict';
+    const PRODUCTS = [
+      { code: 'WID-100', name: 'Widget Standard', price: 100 },
+      { code: 'WID-200', name: 'Widget Premium', price: 250 },
+      { code: 'WID-300', name: 'Widget Lite', price: 60 },
+      { code: 'BUN-900', name: 'Widget Bundle', price: 900, bundle: true },
+    ];
+    const lines = [
+      { code: 'WID-100', name: 'Widget Standard', qty: 10, disc: 0, price: 100 },
+      { code: 'WID-200', name: 'Widget Premium', qty: 5, disc: 0, price: 250 },
+    ];
+    const COLS = [
+      ['SBQQ__ProductCode__c', 'Product Code'], ['SBQQ__ProductName__c', 'Product Name'], ['SBQQ__Quantity__c', 'Quantity'],
+      ['SBQQ__AdditionalDiscount__c', 'Additional Disc. (%)'], ['SBQQ__NetTotal__c', 'Net Total'],
+    ];
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const btn = (id, label) => `<paper-button role="button" tabindex="0" id="${id}"><sb-i18n>${label}</sb-i18n></paper-button>`;
+    const net = (l) => (l.qty * l.price * (1 - l.disc / 100)).toFixed(2);
+
+    class SbLineEditor extends HTMLElement {
+      connectedCallback() {
+        if (this.shadowRoot) return;
+        this.attachShadow({ mode: 'open' });
+        this.screen = 'lines';
+        this.render();
+      }
+
+      render() {
+        const css = `<style>
+          .toolbar { display: flex; gap: 6px; margin-bottom: 8px; }
+          paper-button { border: 1px solid #98a2b3; border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+          [role=grid] { display: table; border-collapse: collapse; }
+          [role=row] { display: table-row; }
+          [role=row] > * { display: table-cell; border: 1px solid #d0d5dd; padding: 4px 8px; }
+          input[type=number] { width: 70px; }
+          .slds-spinner_container { position: fixed; inset: 0; background: rgba(255,255,255,.6); }
+        </style>`;
+        const root = this.shadowRoot;
+        if (this.screen === 'lines') {
+          root.innerHTML = css + `
+            <div class="toolbar">${btn('pcAddProducts', 'Add Products')}${btn('pcCalculate', 'Calculate')}${btn('pcQuickSave', 'Quick Save')}${btn('pcSave', 'Save')}${btn('pcCancel', 'Cancel')}</div>
+            <div class="mobile" hidden>${btn('pcSaveMobile', 'Save')}</div>
+            <div role="grid" aria-label="Quote Lines">
+              <div role="row">${COLS.map(([f, l]) => `<span role="columnheader" field="${f}">${l}</span>`).join('')}<span role="columnheader"></span></div>
+              ${lines.map((l, i) => `<div role="row" aria-rowindex="${i + 2}">
+                <span role="gridcell" field="SBQQ__ProductCode__c">${esc(l.code)}</span>
+                <span role="gridcell" field="SBQQ__ProductName__c">${esc(l.name)}</span>
+                <span role="gridcell" field="SBQQ__Quantity__c"><input type="number" aria-label="Quantity" name="qty-${i + 1}" value="${l.qty}"></span>
+                <span role="gridcell" field="SBQQ__AdditionalDiscount__c"><input type="number" aria-label="Additional Disc. (%)" name="disc-${i + 1}" value="${l.disc}"></span>
+                <span role="gridcell" field="SBQQ__NetTotal__c" class="net">${net(l)}</span>
+                <span role="gridcell"><sf-line-actions><button type="button" name="Reconfigure Line" title="Reconfigure Line" data-line="${i}">&#9881;</button></sf-line-actions></span>
+              </div>`).join('')}
+            </div>`;
+          root.querySelectorAll('input[type=number]').forEach((inp) => inp.addEventListener('change', () => {
+            const row = Number(inp.closest('[role=row]').getAttribute('aria-rowindex')) - 2;
+            if (inp.getAttribute('aria-label') === 'Quantity') lines[row].qty = Number(inp.value);
+            else lines[row].disc = Number(inp.value);
+          }));
+          root.getElementById('pcCalculate').addEventListener('click', () => this.calculate());
+          root.getElementById('pcAddProducts').addEventListener('click', () => { this.screen = 'select'; this.render(); });
+        } else if (this.screen === 'select') {
+          root.innerHTML = css + `
+            <div data-cpq-screen="product-selection">
+              <input type="search" placeholder="Search Products" aria-label="Search Products">
+              <div role="grid" aria-label="Products">
+                <div role="row"><span role="columnheader"></span><span role="columnheader" field="ProductCode">Product Code</span><span role="columnheader">Product Name</span></div>
+                ${PRODUCTS.map((p, i) => `<div role="row" aria-rowindex="${i + 2}"><span role="gridcell"><input type="checkbox" aria-label="Select ${p.code}" data-code="${p.code}"></span><span role="gridcell">${p.code}</span><span role="gridcell">${esc(p.name)}</span></div>`).join('')}
+              </div>
+              <div class="toolbar">${btn('pcSelect', 'Select')}${btn('pcCancelSelect', 'Cancel')}</div>
+            </div>`;
+          root.getElementById('pcSelect').addEventListener('click', () => {
+            const picked = [...root.querySelectorAll('input[type=checkbox]:checked')].map((c) => PRODUCTS.find((p) => p.code === c.dataset.code));
+            const bundle = picked.find((p) => p.bundle);
+            for (const p of picked.filter((x) => !x.bundle)) lines.push({ code: p.code, name: p.name, qty: 1, disc: 0, price: p.price });
+            this.pendingBundle = bundle || null;
+            this.screen = bundle ? 'configure' : 'lines';
+            this.render();
+          });
+        } else {
+          root.innerHTML = css + `
+            <div data-cpq-screen="configure">
+              <h2>Configure Products: Widget Bundle</h2>
+              <sb-feature label="Options">
+                <div role="grid" aria-label="Options">
+                  <div role="row"><span role="columnheader"></span><span role="columnheader">Product Code</span><span role="columnheader">Quantity</span></div>
+                  <div role="row" aria-rowindex="2"><span role="gridcell"><input type="checkbox" aria-label="Select OPT-1"></span><span role="gridcell">OPT-1</span><span role="gridcell"><input type="number" aria-label="Quantity" value="1"></span></div>
+                </div>
+              </sb-feature>
+              <sb-attribute-item label="Color"><label for="color">Color</label> <select id="color"><option>Blue</option><option>Green</option></select></sb-attribute-item>
+              <div class="toolbar">${btn('pcConfigSave', 'Save')}</div>
+            </div>`;
+          root.getElementById('pcConfigSave').addEventListener('click', () => {
+            const p = this.pendingBundle;
+            lines.push({ code: p.code, name: p.name, qty: 1, disc: 0, price: p.price });
+            this.screen = 'lines';
+            this.render();
+          });
+        }
+      }
+
+      calculate() {
+        const s = document.createElement('div');
+        s.className = 'slds-spinner_container';
+        this.shadowRoot.appendChild(s);
+        setTimeout(() => {
+          s.remove();
+          this.shadowRoot.querySelectorAll('[role=row][aria-rowindex]').forEach((row) => {
+            const l = lines[Number(row.getAttribute('aria-rowindex')) - 2];
+            row.querySelector('.net').textContent = net(l);
+          });
+        }, 400);
+      }
+    }
+    customElements.define('sb-line-editor', SbLineEditor);
+  })();
+  </script>
+</body>
+</html>

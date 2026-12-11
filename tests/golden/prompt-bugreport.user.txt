@@ -1,0 +1,27 @@
+## Salesforce context
+- Org type: Sandbox
+- Object: Opportunity
+- Page type: new-record
+- User context: Profile: Sales User; Role: AE; Permission sets: CPQ User
+
+## What went wrong (the tester's words)
+Save fails.
+
+## Steps to reproduce (fixed; do not change)
+1. Navigate to /lightning/o/Opportunity/new?x=1
+2. Enter "Acme" in textbox "Opportunity Name"
+3. Enter "<MASKED>" in textbox "Card"
+4. Click button "Save"
+
+## Evidence (fixed)
+- Screenshot after step 4: tracewright-bug-opportunity-20261205-0930-step-04.jpg (the image is not available to you)
+- Observed after step 4: Toast (error) "We hit a snag."
+- Network error after step 4: POST https://acme/aura returned 500
+
+## Known gaps
+- The report starts at recorded step 2; step 1 is not included, so the starting state may need setup.
+- 1 step marked "ignore for generation" is left out.
+- 1 step has a value masked when recorded (<MASKED>); the original values were never stored.
+- Steps are the recorder's description of what the tester did; page loads and waits are not listed.
+
+Write the title, expected result, actual result and severity as the JSON object described.

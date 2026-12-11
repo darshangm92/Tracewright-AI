@@ -1,0 +1,9 @@
+﻿"Name","Objective","Precondition","Folder","Priority","Labels","Test Script (Step-by-Step) - Step","Test Script (Step-by-Step) - Test Data","Test Script (Step-by-Step) - Expected Result"
+"Create an opportunity with all required fields","The opportunity record page opens with Stage ""Qualification""","User can create opportunities
+Account ""Acme Corp"" exists","Opportunities","High","smoke,opportunity","Click ""New"" on the Opportunities list view","Opportunity Name = Acme - 200 Widgets
+Stage = Qualification","The ""New Opportunity"" dialog opens"
+"","","","","","","Enter ""Acme - 200 Widgets"" in ""Opportunity Name""","","The value is shown"
+"","","","","","","Click ""Save""","","Toast ""Opportunity ""Acme - 200 Widgets"" was created."" appears"
+"=SUM(A1) formula-like title | with a pipe","+ The record is not saved — Ünïcödé ✓","","Opportunities","Medium","","Leave ""Opportunity Name"" empty and click ""Save"". This step text is deliberately long so that the plain text export has to wrap it across more than one line of output.","-5 discount
+@mention","Error ""Complete this field."" under ""Opportunity Name""
+and a page-level error"

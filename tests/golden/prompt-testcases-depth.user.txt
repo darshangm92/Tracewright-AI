@@ -1,0 +1,84 @@
+## Salesforce context
+- Org type: Sandbox
+- Page type: record-view
+- Object: Opportunity
+- Record id: 006Hn00000AbCdEIAV (prefix 006)
+- Record name: Acme - 200 Widgets
+- App: Sales
+- Path stage: Qualification (stages: Prospecting > Qualification > Proposal)
+- UI language: en-US
+- Quick actions: Edit, Clone
+- Related lists: Quotes
+
+## Running user
+- Profile: Sales User
+- Permission sets: CPQ User
+Use this as "userContext". Permissions & Sharing cases compare this user with a user who lacks these permissions.
+
+## User story and acceptance criteria
+As a sales rep I want to create opportunities.
+- AC-1: Required fields are enforced
+- AC-2: Stage is saved
+
+## Recorded steps (10)
+1. Navigate to /lightning/o/Opportunity/new
+2. Enter "Acme - 200 Widgets" in textbox "Opportunity Name" [locator: label="Opportunity Name"]
+3. Tester note: Discount above 50% needs approval
+4. Enter "<EMAIL_1>" in textbox "Contact Email" [locator: label="Contact Email"]
+5. Enter "<MASKED>" in input "Partner Portal Password" [locator: label="Partner Portal Password"] (value masked)
+6. Click combobox "Stage" [locator: role=combobox[name="Stage"]]
+7. Click option "Qualification" [locator: role=option[name="Qualification"]]
+8. Enter "12" in spinbutton "Quantity" [locator: label="Quantity", 2 matches] (frame iframe[title="Quote Line Editor"])
+9. Enter "note" in textarea "Private Note" [locator: label="Private Note"] (shadow c-secret-note (closed))
+10. Click button "Save" [locator: data-testid="save-opportunity"]
+
+## Page snapshot 1 of 1 (record-view, Opportunity)
+Fields (label | API name | required | read-only | value):
+- Opportunity Name | Name | required | editable | Acme - 200 Widgets
+- Probability (%) | Probability | optional | read-only | 20
+Buttons: Edit, Clone, Delete
+Links: Acme Corp (/lightning/r/Account/001Hn00000AbCdEIAV/view)
+
+## Field metadata (from sf sobject describe)
+Use these rules: a required field gets a Negative case for the empty value; Boundary cases use the boundary values listed; picklist cases use only the values listed; calculated fields are checked, never edited.
+### Opportunity (Opportunity): 3 of 4 fields
+Field label (API name, type): rules
+- Opportunity Name (Name, string 120): required on create; boundaries: 120 characters (maximum); 121 characters (one over the maximum)
+- Stage (StageName, picklist): required on create; values: Prospecting, Qualification
+- Discount (Discount__c, percent 5,2): boundaries: 999.99 (largest value); 1000 (one integer digit too many); 1.111 (3 decimals, one more than allowed)
+Validation rules (pasted by the tester):
+Discount__c must not exceed 50 without approval.
+
+## Focus areas (prompt packs)
+### Core Lightning
+Core Lightning focus areas.
+Focus on:
+- record create, edit, clone and delete
+- required fields
+- validation rules
+- record types and page layouts
+- inline edit on the record detail
+- list views and filters
+- related lists
+- Path
+- field-level security and sharing
+- duplicate rules
+Verify:
+- save is blocked when a required field is empty, with the field-level error
+- validation rule error text at the field or page level
+- fields shown, hidden or read-only per record type, page layout or field-level security
+- inline edit Save and Cancel keep or discard the value
+- list view filters and related list rows show the expected records
+- Path stage changes and the key fields shown for each stage
+- duplicate rule alert vs block, and the duplicate warning text
+Expected results must include:
+- visible messages
+- field values
+- record status changes
+- created or updated records
+- the toast message
+- field values after save
+- any validation or error text shown
+Only generate tests for functionality that is visible, executed, or clearly evidenced in the recording. Do not infer configuration, metadata, permissions, workflows, package customizations, or business rules that are not shown.
+
+Generate exactly 5 test cases (TC-001 to TC-005) as one JSON object.

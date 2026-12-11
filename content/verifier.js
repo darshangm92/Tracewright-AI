@@ -1,0 +1,308 @@
+// AUTO-08 Locator verifier (dual script: classic in every frame, and an ES module through shared/dual.js). Resolves a
+// structured locator in this frame and its shadow path with the strategies css, xpath, testid, role + name,
+// label, placeholder and text; counts total and visible matches; draws numbered outlines in a closed shadow root;
+// builds the area snapshot for Fix with AI. Owner decisions 7 and 33: a locator passes only with exactly one
+// visible match in the right frame and shadow-root context. Names use the recorder's own accessibleName().
+(function (root) {
+  'use strict';
+  const TW = (root.TW = root.TW || {});
+  const OWN_PREFIX = 'tracewright-';
+  const OVERLAY = 'tracewright-verify-overlay';
+
+  // ------------------------------------------------------------ pure helpers (unit-tested)
+
+  /** Plan assumption 9: the test id attributes the testid strategy checks. */
+  const TESTID_ATTRS = ['data-testid', 'data-test', 'data-cy', 'data-id'];
+
+  /**
+   * AUTO-08 Does a locator's frame path name this frame? Both are lists of iframe selectors from the top document;
+   * an empty list is the top frame. An unresolved hop never matches.
+   */
+  function framePathMatches(locPath, ownPath) {
+    const a = (locPath || []).map((f) => String((f && f.selector) || '').trim());
+    const b = (ownPath || []).map((f) => (f && f.unresolved ? null : String((f && f.selector) || '').trim()));
+    if (a.length !== b.length) return false;
+    return a.every((s, i) => b[i] !== null && s === b[i]);
+  }
+
+  /**
+   * Owner decision 33 The verdict for counts: pass is exactly one visible match. Zero, hidden only and several visible
+   * matches fail.
+   */
+  function classify(total, visible) {
+    if (total === 0) return 'none';
+    if (visible === 0) return 'hidden';
+    if (visible === 1) return 'pass';
+    return 'multiple';
+  }
+
+  /** The result in words: "0 matches", "1 visible", "3 matches, 1 visible", "2 matches, none visible". */
+  function countText(total, visible) {
+    if (total === 0) return '0 matches';
+    if (total === visible) return visible === 1 ? '1 visible' : `${visible} visible`;
+    return `${total} matches, ${visible === 0 ? 'none' : visible} visible`;
+  }
+
+  function words(s) {
+    return String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+  }
+
+  /** Plan assumption 10: how close an element's name, label or text is to the locator's name and intent (0 to 1). */
+  function closeness(target, d) {
+    const want = new Set(words(target));
+    if (!want.size) return 0;
+    const have = new Set(words([d.accessibleName, d.label, d.placeholder, d.title, d.text, d.name, d.id, ...Object.values(d.testAttributes || {})].join(' ')));
+    let hit = 0;
+    for (const w of want) if (have.has(w)) hit++;
+    return hit / want.size;
+  }
+
+  // ------------------------------------------------------------ DOM
+
+  const L = () => TW.locators;
+
+  function isOwn(el) {
+    return !!el && el.nodeType === 1 && el.tagName.toLowerCase().startsWith(OWN_PREFIX);
+  }
+
+  /** A root and every open (or, through the recorder's helper, closed) shadow root below it. */
+  function deepRoots(start) {
+    const out = [start];
+    for (let i = 0; i < out.length; i++) {
+      const walker = document.createTreeWalker(out[i], NodeFilter.SHOW_ELEMENT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (isOwn(n)) continue;
+        const sr = n.shadowRoot || (n.tagName.includes('-') ? L().openOrClosed(n) : null);
+        if (sr) out.push(sr);
+      }
+    }
+    return out;
+  }
+
+  function query(rootNode, css) {
+    try { return Array.from(rootNode.querySelectorAll(css)); } catch { return null; }
+  }
+
+  function cssValue(v) {
+    return String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  }
+
+  const ROLE_SELECTORS = {
+    button: 'button,input[type=button],input[type=submit],input[type=reset],input[type=image],[role=button]',
+    link: 'a[href],[role=link]',
+    textbox: 'input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=url],input[type=password],textarea,[role=textbox]',
+    checkbox: 'input[type=checkbox],[role=checkbox]',
+    radio: 'input[type=radio],[role=radio]',
+    combobox: 'select:not([multiple]),input[list],[role=combobox]',
+    option: 'option,[role=option]',
+    heading: 'h1,h2,h3,h4,h5,h6,[role=heading]',
+    searchbox: 'input[type=search],[role=searchbox]',
+    spinbutton: 'input[type=number],[role=spinbutton]',
+  };
+
+  /**
+   * Resolve the shadow path: each hop is a host CSS selector inside the previous root. Closed roots are entered
+   * through the recorder's helper where the page allows it; otherwise the context is inaccessible.
+   * @returns {{root:any, error:string}}
+   */
+  function resolveShadow(path) {
+    let r = document;
+    for (const hop of path || []) {
+      const css = hop && hop.host;
+      if (!css) continue;
+      const hosts = query(r, css);
+      if (hosts === null) return { root: null, error: `the shadow host selector "${css}" is not valid CSS` };
+      const host = hosts[0];
+      if (!host) return { root: null, error: `no shadow host matches "${css}"` };
+      const sr = host.shadowRoot || L().openOrClosed(host);
+      if (!sr) return { root: null, error: `the shadow root of "${css}" is closed` };
+      r = sr;
+    }
+    return { root: r, error: '' };
+  }
+
+  /**
+   * AUTO-08 The elements a structured locator matches in this frame.
+   * @param {{strategy:string, value:string, name?:string, shadowPath?:{host:string}[]}} loc
+   * @returns {{elements:Element[], error:string}}
+   */
+  function find(loc) {
+    const sh = resolveShadow(loc.shadowPath);
+    if (sh.error) return { elements: [], error: sh.error };
+    const start = sh.root;
+    const roots = deepRoots(start);
+    const v = String(loc.value == null ? '' : loc.value);
+    const all = (css, pred) => {
+      const out = [];
+      for (const r of roots) {
+        const list = query(r, css);
+        if (list === null) return null;
+        for (const e of list) if (!isOwn(e) && (!pred || pred(e))) out.push(e);
+      }
+      return out;
+    };
+    let els = null;
+    switch (loc.strategy) {
+      case 'css':
+        els = all(v);
+        if (els === null) return { elements: [], error: `"${v}" is not valid CSS` };
+        break;
+      case 'xpath': {
+        if ((loc.shadowPath || []).length) return { elements: [], error: 'XPath cannot enter shadow roots' };
+        let snap;
+        try { snap = document.evaluate(v, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); } catch { return { elements: [], error: `"${v}" is not a valid XPath` }; }
+        els = [];
+        for (let i = 0; i < snap.snapshotLength; i++) { const n = snap.snapshotItem(i); if (n && n.nodeType === 1) els.push(n); }
+        break;
+      }
+      case 'testid':
+        els = all(TESTID_ATTRS.map((a) => `[${a}="${cssValue(v)}"]`).join(','));
+        break;
+      case 'role': {
+        const role = v;
+        const name = loc.name == null ? null : String(loc.name);
+        els = all(ROLE_SELECTORS[role] || `[role="${cssValue(role)}"]`, (e) => L().roleOf(e) === role && (name == null || name === '' || L().accessibleName(e) === name));
+        break;
+      }
+      case 'label':
+        els = all('input,select,textarea,[role=combobox],[role=textbox],[role=checkbox],[role=radio],[role=switch],[role=spinbutton]', (e) => L().isFormControl(e) && L().labelText(e) === v);
+        break;
+      case 'placeholder':
+        els = all(`[placeholder="${cssValue(v)}"]`);
+        break;
+      case 'text': {
+        const text = (e) => L().cleanText(e.innerText != null ? e.innerText : e.textContent);
+        const hits = all('*', (e) => !/^(html|head|body|script|style|template)$/i.test(e.tagName) && text(e) === v);
+        // Keep the innermost elements: a parent whose only text is the match is the same element to a tester.
+        els = (hits || []).filter((e) => !hits.some((o) => o !== e && e.contains(o)));
+        break;
+      }
+      default:
+        return { elements: [], error: `unknown strategy "${loc.strategy}"` };
+    }
+    return { elements: els || [], error: '' };
+  }
+
+  const DIALOG = '[role="dialog"]:not(#auraError),.slds-modal:not(#auraError),dialog[open]';
+
+  /** Is an element inside an open dialog (across shadow boundaries)? */
+  function inDialog(el) {
+    return !!L().closestDeep(el, DIALOG);
+  }
+
+  /**
+   * AUTO-08 Verify locators in this frame. Each locator whose frame path names this frame gets a result.
+   * @param {object[]} locators
+   * @param {{ownPath?:object[]}} [opts] the frame's own path (defaults to the content script's handshake result)
+   */
+  function verifyHere(locators, opts) {
+    const own = (opts && opts.ownPath) || (TW.frame && TW.frame.path()) || null;
+    if (own === null) return { frame: null, url: location.href, results: [] };
+    const results = [];
+    for (const loc of locators || []) {
+      if (!framePathMatches(loc.framePath, own)) continue;
+      const f = find(loc);
+      if (f.error) { results.push({ id: loc.id, status: 'inaccessible', note: f.error, total: 0, visible: 0, text: f.error }); continue; }
+      const vis = f.elements.filter((e) => L().isVisible(e));
+      results.push({
+        id: loc.id,
+        status: classify(f.elements.length, vis.length),
+        total: f.elements.length,
+        visible: vis.length,
+        text: countText(f.elements.length, vis.length),
+        inDialog: vis.length === 1 ? inDialog(vis[0]) : null,
+      });
+    }
+    return { frame: own, url: location.href, top: window === window.top, results };
+  }
+
+  // ------------------------------------------------------------ highlights (closed shadow root)
+
+  let overlay = null;
+  function clear() {
+    if (overlay) { overlay.host.remove(); overlay = null; }
+    return true;
+  }
+
+  /**
+   * AUTO-08 Numbered outlines over a locator's matches in this frame (visible ones solid, hidden ones dashed).
+   * @returns {{count:number}}
+   */
+  function highlight(loc, opts) {
+    clear();
+    const own = (opts && opts.ownPath) || (TW.frame && TW.frame.path()) || null;
+    if (own === null || !framePathMatches(loc.framePath, own)) return { count: 0, inFrame: false };
+    const f = find(loc);
+    const host = document.createElement(OVERLAY);
+    const sr = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = ':host{all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:2147483646;pointer-events:none}'
+      + '.box{position:absolute;box-sizing:border-box;border:3px solid #b42318;border-radius:3px}'
+      + '.box.hidden{border-style:dashed;border-color:#7a2e0e}'
+      + '.n{position:absolute;top:-12px;left:-12px;min-width:20px;height:20px;padding:0 4px;box-sizing:border-box;border-radius:10px;background:#b42318;color:#fff;font:700 12px/20px system-ui,sans-serif;text-align:center}';
+    sr.appendChild(style);
+    f.elements.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const box = document.createElement('div');
+      box.className = `box${L().isVisible(el) ? '' : ' hidden'}`;
+      box.style.top = `${r.top + window.scrollY - 3}px`;
+      box.style.left = `${r.left + window.scrollX - 3}px`;
+      box.style.width = `${Math.max(r.width, 4) + 6}px`;
+      box.style.height = `${Math.max(r.height, 4) + 6}px`;
+      const n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = String(i + 1);
+      box.appendChild(n);
+      sr.appendChild(box);
+    });
+    document.documentElement.appendChild(host);
+    overlay = { host };
+    const firstVisible = f.elements.find((e) => L().isVisible(e));
+    if (firstVisible && firstVisible.scrollIntoView) firstVisible.scrollIntoView({ block: 'center', inline: 'nearest' });
+    return { count: f.elements.length, inFrame: true };
+  }
+
+  // ------------------------------------------------------------ area snapshot (Fix with AI)
+
+  const INTERACTIVE = 'button,a[href],input,select,textarea,[role=button],[role=link],[role=combobox],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=textbox],[role=switch],[contenteditable=true]';
+
+  function brief(el, ctx) {
+    const d = L().describe(el, ctx);
+    const cap = (s) => String(s || '').slice(0, 80);
+    return {
+      tag: d.tag, role: d.role, accessibleName: cap(d.accessibleName), label: cap(d.label), placeholder: cap(d.placeholder),
+      title: cap(d.title), text: cap(d.text), name: d.name, id: d.id, testAttributes: d.testAttributes, visible: d.visible,
+      inDialog: inDialog(el), shadowPath: d.shadowPath,
+      candidates: (d.candidates || []).slice(0, 3).map((c) => ({ strategy: c.strategy, value: c.value, role: c.role, name: c.name, css: c.css, matchCount: c.matchCount, totalCount: c.totalCount, scope: c.scope ? { selector: c.scope.selector, name: c.scope.name } : undefined })),
+    };
+  }
+
+  /**
+   * AUTO-08 / plan assumption 10 A fresh snapshot of the locator's area in this frame: its matches (with their
+   * candidates), or up to `max` visible interactive elements closest to its name and intent.
+   */
+  function areaSnapshot(loc, opts) {
+    const own = (opts && opts.ownPath) || (TW.frame && TW.frame.path()) || null;
+    if (own === null || !framePathMatches(loc.framePath, own)) return null;
+    const max = (opts && opts.max) || 25;
+    const ctx = { cfg: TW.sfConfig, unstable: L().compileUnstable(TW.sfConfig.unstablePatterns) };
+    const f = find(loc);
+    const matches = f.elements.slice(0, 10).map((e) => brief(e, ctx));
+    let nearby = [];
+    if (!matches.length || matches.filter((m) => m.visible).length !== 1) {
+      const sh = resolveShadow(loc.shadowPath);
+      const start = sh.root || document;
+      const target = [loc.name, loc.value, loc.intent].filter(Boolean).join(' ');
+      const pool = [];
+      for (const r of deepRoots(start)) for (const e of query(r, INTERACTIVE) || []) if (!isOwn(e) && L().isVisible(e)) pool.push(e);
+      nearby = pool.map((e) => ({ e, d: L().describe(e, ctx) }))
+        .map((x) => ({ ...x, s: closeness(target, x.d) }))
+        .sort((a, b) => b.s - a.s)
+        .slice(0, max)
+        .map((x) => brief(x.e, ctx));
+    }
+    return { url: location.href, frame: own, error: f.error, matchCount: f.elements.length, matches, nearby };
+  }
+
+  TW.verifier = { TESTID_ATTRS, framePathMatches, classify, countText, closeness, find, verifyHere, highlight, clear, areaSnapshot };
+})(globalThis);

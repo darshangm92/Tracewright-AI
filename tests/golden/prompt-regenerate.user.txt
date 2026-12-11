@@ -1,0 +1,61 @@
+## Salesforce context
+- Object: Opportunity
+
+## The case to change
+{
+ "id": "TC-001",
+ "title": "Create an opportunity with all required fields",
+ "module": "Opportunities",
+ "sfObject": "Opportunity",
+ "type": "Functional",
+ "priority": "High",
+ "tags": [
+  "smoke",
+  "opportunity"
+ ],
+ "acceptanceCriteria": [
+  "AC-1"
+ ],
+ "userContext": "Sales User",
+ "preconditions": [
+  "User can create opportunities",
+  "Account \"Acme Corp\" exists"
+ ],
+ "dataSetup": [
+  "Account \"Acme Corp\""
+ ],
+ "testData": [
+  "Opportunity Name = Acme - 200 Widgets",
+  "Stage = Qualification"
+ ],
+ "steps": [
+  {
+   "step": 1,
+   "action": "Click \"New\" on the Opportunities list view",
+   "expected": "The \"New Opportunity\" dialog opens"
+  },
+  {
+   "step": 2,
+   "action": "Enter \"Acme - 200 Widgets\" in \"Opportunity Name\"",
+   "expected": "The value is shown"
+  },
+  {
+   "step": 3,
+   "action": "Click \"Save\"",
+   "expected": "Toast \"Opportunity \"Acme - 200 Widgets\" was created.\" appears"
+  }
+ ],
+ "expectedResult": "The opportunity record page opens with Stage \"Qualification\"",
+ "automationCandidate": {
+  "value": true,
+  "reason": "Stable, repeatable flow"
+ }
+}
+
+## Review findings for this case
+- Step 3 is vague
+
+## What to change
+Add a step that checks the Stage path.
+
+Return the changed TC-001 as one JSON object.
