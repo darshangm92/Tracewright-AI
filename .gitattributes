@@ -1,3 +1,6 @@
 # Keep LF everywhere: golden files are compared byte for byte.
 * text=auto eol=lf
 *.png binary
+# CSV exports end rows with CRLF (RFC 4180) and keep LF inside quoted fields:
+# store the golden CSVs byte for byte, with no line-ending conversion.
+tests/golden/*.csv -text
