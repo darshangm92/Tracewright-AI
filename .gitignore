@@ -9,7 +9,8 @@ playwright-report/
 # Working documents: kept locally, not published
 CLAUDE.md
 PROGRESS.md
-docs/phase-*-plan.md
-docs/phase-*-report.md
-docs/phase-7-improvements.md
+SPEC.md
+docs/**/*.md
+!docs/locator-strategy.md
+!docs/sandbox-validation.md
 docs/screenshots/

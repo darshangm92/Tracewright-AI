@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tracewright AI: User Guide</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+
+<!-- ============================================================ cover -->
+<section class="page cover">
+  <div class="bar"></div>
+  <div class="head">
+    <img class="logo" src="../../icons/icon128.png" alt="">
+    <div>
+      <h1>Tracewright <span>AI</span></h1>
+      <div class="sub">User guide: features, screens and where the code lives</div>
+    </div>
+  </div>
+  <p class="intro">Tracewright AI is a Chrome side-panel extension that records a Salesforce user journey (Lightning, Sales
+    Cloud, Service Cloud, CPQ, Revenue Cloud) and turns it into manual test cases, Playwright or Selenium scripts, bug
+    reports and test data plans. It is built for testers, SDETs and QA leads. You bring your own API key; Groq's free
+    tier is enough to start, and a local Ollama model works with no key at all.</p>
+  <div class="trio">
+    <figure><div class="shot crop"><img src="img/record-steps.png" alt="Record tab with recorded steps"></div><figcaption>Record: work through the flow, steps appear live</figcaption></figure>
+    <figure><div class="shot crop"><img src="img/results-case.png" alt="A generated test case"></div><figcaption>Results: reviewable test cases with steps and data</figcaption></figure>
+    <figure><div class="shot crop"><img src="img/automation-files.png" alt="Generated Playwright files"></div><figcaption>Automation: scripts with verified locators</figcaption></figure>
+  </div>
+  <div class="footer"><span>By Darshan G Malleshappa</span><span>Version 0.1.0 · December 2026</span></div>
+</section>
+
+<!-- ============================================================ 1 at a glance -->
+<section class="page">
+  <div class="sec"><div class="num">1</div><h2>How it works at a glance</h2></div>
+  <p>The app lives in Chrome's side panel, next to the Salesforce tab you are testing. You work left to right through the
+    tabs; a <strong>Next step</strong> bar at the bottom of each tab moves you on. <strong>Settings</strong> is a
+    one-time setup, and <strong>Tools</strong> holds the extras.</p>
+  <div class="flow">
+    <div class="card"><span class="tag rec">Record</span><h4>Capture the flow</h4><p>Click through the journey. Steps, checks, toasts and errors are recorded; secrets are masked.</p></div>
+    <div class="arrow">→</div>
+    <div class="card"><span class="tag ctx">Context</span><h4>Add what you know</h4><p>Check the detected org, page and object. Add a user story, acceptance criteria and field metadata.</p></div>
+    <div class="arrow">→</div>
+    <div class="card"><span class="tag gen">Generate</span><h4>Choose and send</h4><p>Pick the model, number of cases and coverage. Preview exactly what is sent.</p></div>
+    <div class="arrow">→</div>
+    <div class="card"><span class="tag res">Results</span><h4>Review and export</h4><p>Edit, review with a second model, trace to criteria, export CSV, Markdown or Xray.</p></div>
+    <div class="arrow">→</div>
+    <div class="card"><span class="tag auto">Automation</span><h4>Get scripts</h4><p>Playwright or Selenium in five languages. Verify every locator on the live page.</p></div>
+  </div>
+  <p class="small"><span class="tag set">Settings</span> add an API key for Groq (free tier), Anthropic (Claude), OpenAI,
+    Google Gemini or OpenRouter, or turn on a local Ollama model. Budget caps, masking, the production allowlist and export
+    profiles live here too. <strong>Tools</strong>: bug report, test data setup and model comparison. Recording works without any key.</p>
+
+  <h3>Where things live in the project</h3>
+  <table class="files compact">
+    <tr><th>Folder / file</th><th>What it contains</th></tr>
+    <tr><td><code>manifest.json</code></td><td>Name, version, icons, permissions, the hosts it records on and the API hosts it may call.</td></tr>
+    <tr><td><code>sidepanel/</code></td><td><strong>Everything you see</strong>: the panel page, its CSS, and one module per tab in <code>tabs/</code>.</td></tr>
+    <tr><td><code>content/</code></td><td>Runs in Salesforce pages: recorder, locator ranking, observations, check menu, verifier.</td></tr>
+    <tr><td><code>background/</code></td><td>The engine (service worker <code>sw.js</code>): recording store, jobs, prompts, answer checks.</td></tr>
+    <tr><td><code>background/llm/</code></td><td>Model clients (OpenAI-compatible and Anthropic), streaming, JSON repair, retries, usage.</td></tr>
+    <tr><td><code>background/prompts/</code></td><td>What the model is told for each task, and the prompt packs.</td></tr>
+    <tr><td><code>shared/</code></td><td>Settings, providers, prices, masking, exporters; <code>sf-config.js</code> holds every Salesforce selector.</td></tr>
+    <tr><td><code>test-pages/ tests/ e2e/</code></td><td>Lightning-like fixture pages, unit tests (<code>npm test</code>), extension tests (<code>npm run e2e</code>).</td></tr>
+    <tr><td><code>docs/ tools/</code></td><td>This guide (source in <code>docs/guide/</code>), the locator strategy, and helper scripts.</td></tr>
+  </table>
+
+  <h3>How a request travels</h3>
+  <table class="compact">
+    <tr><th style="width:9mm">Step</th><th>What happens</th><th style="width:62mm">File</th></tr>
+    <tr><td>1</td><td>You click <strong>Generate test cases</strong> (or open the preview first).</td><td><code>sidepanel/tabs/generate.js</code></td></tr>
+    <tr><td>2</td><td>The panel starts a job in the background engine, which keeps it alive while it runs and shows progress.</td><td><code>background/jobs.js</code></td></tr>
+    <tr><td>3</td><td>The recording, context and options become the prompt; emails, phones, card numbers and session ids are masked.</td><td><code>background/generate-input.js</code>, <code>shared/masking.js</code></td></tr>
+    <tr><td>4</td><td>The model is called with your key, in batches, checked against the budget; the answer streams in.</td><td><code>background/model-call.js</code>, <code>background/llm/</code></td></tr>
+    <tr><td>5</td><td>The JSON is repaired if needed, each case is validated, and the run is saved to history and shown on Results.</td><td><code>background/parse-suite.js</code>, <code>sidepanel/tabs/results.js</code></td></tr>
+  </table>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>2</span></div>
+</section>
+
+<!-- ============================================================ 2 install -->
+<section class="page">
+  <div class="sec"><div class="num">2</div><h2>Install and first run</h2></div>
+  <div class="cols shot-left">
+    <div class="stack">
+      <figure><div class="shot crop" style="height:104mm"><img src="img/first-run.png" alt=""></div><figcaption>First open: the Get started checklist</figcaption></figure>
+      <figure><div class="shot crop" style="height:84mm"><img src="img/settings-key.png" alt=""></div><figcaption>Settings › API keys: the key is saved and tested</figcaption></figure>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Get the code</h3>
+      <ol class="steps">
+        <li>Download the Tracewright AI project as a ZIP from its GitHub page (<strong>Code › Download ZIP</strong>) and unzip it somewhere you will keep it, or clone it with <code>git clone</code>.</li>
+      </ol>
+      <h3>Load it in Chrome (116 or newer)</h3>
+      <ol class="steps" style="counter-reset: s 1">
+        <li>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong> (top right).</li>
+        <li>Click <strong>Load unpacked</strong> and select the folder that contains <code>manifest.json</code>. No build step is needed.</li>
+        <li>Click the puzzle-piece icon and <strong>pin</strong> Tracewright AI. Click its icon to open the side panel.</li>
+      </ol>
+      <h3>Add a model</h3>
+      <ol class="steps" style="counter-reset: s 4">
+        <li>Create a free key at <strong>console.groq.com</strong>. Other choices: Anthropic (Claude), OpenAI, Google Gemini, OpenRouter, or a local Ollama model with no key.</li>
+        <li>In the panel open <strong>Settings › API keys</strong>, choose the <strong>Provider</strong>, paste the key, click <strong>Save key</strong>, then <strong>Test key</strong>. For providers other than Groq, Chrome first asks for access to that provider's host only.</li>
+      </ol>
+      <p>The header pill turns green: <strong>Groq key: saved</strong>, or <strong>2 API keys saved</strong> with more.
+        It reads <strong>Add API key</strong> until a key is saved and turns red only for <strong>Key rejected</strong>.</p>
+      <h3>Get started checklist</h3>
+      <p>On a first run the Record tab shows four steps: open an org, record a flow, choose how to generate, and
+        generate test cases. Each step ticks itself and stays ticked. <strong>Dismiss</strong> hides the card;
+        <strong>Settings › Help › Show getting started</strong> brings it back.</p>
+      <div class="note">Microsoft Edge, Brave and other Chromium browsers work the same way: use <code>edge://extensions</code> or <code>brave://extensions</code>.</div>
+      <h3>Updating</h3>
+      <p>Replace the folder with the new version (or run <code>git pull</code>), then click the reload icon on the
+        Tracewright AI card in <code>chrome://extensions</code> and reopen the panel. Your keys, settings, recordings and
+        run history are kept.</p>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>3</span></div>
+</section>
+
+<!-- ============================================================ 3 record -->
+<section class="page">
+  <div class="sec"><div class="num">3</div><h2>Header, tabs and the Record tab</h2></div>
+  <div class="cols shot-left">
+    <div class="stack">
+      <figure><div class="shot crop" style="height:122mm"><img src="img/record-recording.png" alt=""></div><figcaption>Recording: Stop, timer, Assert mode and live steps</figcaption></figure>
+      <figure><div class="shot crop" style="height:56mm"><img src="img/record-ready.png" alt=""></div><figcaption>Before recording: the ready line and options</figcaption></figure>
+    </div>
+    <div>
+      <h3 style="margin-top:0">What you see</h3>
+      <ol class="steps">
+        <li><strong>Header</strong>: the org badge (Sandbox, Developer, Scratch, Trailhead, Production, or Not Salesforce for other pages) and the key pill. Click the pill to open the API keys.</li>
+        <li><strong>Tabs</strong>: Record, Context, Generate, Results, Automation, Tools, Settings. Each shows where you are: steps recorded, a check on Context once a story or metadata is added, cases on Results, a dot on Automation once scripts exist.</li>
+        <li><strong>Ready line</strong>: "Ready to record · Sandbox org ·" and the host. Production orgs are blocked unless you add the exact host to the allowlist in Settings.</li>
+        <li><strong>Start recording</strong>, work through the flow, then <strong>Stop recording</strong>. A red REC badge shows on the page while you record.</li>
+        <li><strong>Recording options</strong>: mask all typed values, screenshots after each step, capture console and network errors. The chips show the current values.</li>
+        <li><strong>Steps</strong>: each step with the element's on-screen name and its best locator, for example <code>role=textbox[name="Opportunity Name", exact]</code>. Password and sensitive fields are recorded as <code>&lt;MASKED&gt;</code>.</li>
+      </ol>
+      <div class="example"><div class="label">Example used in this guide</div><div class="body">
+        On the <strong>New Opportunity</strong> form: enter "Acme - 200 Widgets", pick the account "Acme Corp", pick
+        12/31/2026 as Close Date, choose the Qualification stage, type a contact email and a portal password, add a
+        check, then click <strong>Save</strong>. Tracewright records <strong>18 steps</strong>, including the automatic
+        "Spinner shown for 505 ms" and the success toast.
+      </div></div>
+      <div class="files-box" style="margin-top:4mm">
+        <h5>Files behind this screen</h5>
+        <table>
+          <tr><td>sidepanel/main.js</td><td>Header, tabs, Next step bar</td></tr>
+          <tr><td>sidepanel/tabs/record.js</td><td>Start/Stop, options, steps</td></tr>
+          <tr><td>background/recorder.js</td><td>Recording state and snapshots</td></tr>
+          <tr><td>content/content.js</td><td>Turns page events into steps</td></tr>
+          <tr><td>content/locators.js</td><td>Ranks locators for each step</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>4</span></div>
+</section>
+
+<!-- ============================================================ 4 checks and steps -->
+<section class="page">
+  <div class="sec"><div class="num">4</div><h2>Checks, observations and editing steps</h2></div>
+  <figure class="wide shot"><img src="img/page-assert.png" alt="" style="height:80mm;object-fit:cover;object-position:top"><figcaption>Assert mode: Alt+click the Opportunity Name field and the check menu opens with the current value filled in</figcaption></figure>
+  <div class="cols c2" style="margin-top:5mm">
+    <div>
+      <h3 style="margin-top:0">Checks (Assert mode)</h3>
+      <p>While recording, turn on <strong>Assert mode</strong> (or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>;
+        change the key in <code>chrome://extensions/shortcuts</code>). Hold <kbd>Alt</kbd> and click an element. Choose
+        the check, edit the value, then press <kbd>Enter</kbd> or click <strong>Add check</strong>. <kbd>Esc</kbd> closes
+        the menu; the page never receives the Alt+click.</p>
+      <p class="small">Check types: visible, hidden, text equals, text contains, value equals, enabled, disabled, checked
+        state, count of matches, URL contains.</p>
+      <h3>Automatic observations</h3>
+      <p>Toasts (with their type), spinners (with how long they showed), dialogs that open, page errors and field errors
+        are added to the steps automatically and marked <strong>auto</strong>.</p>
+      <h3>New tabs</h3>
+      <p>When the recorded tab opens another tab, the panel asks <strong>Follow new tab?</strong>. Its steps are recorded
+        as tab 2, and moving between tabs adds "Switch to tab" steps.</p>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Edit steps before generating</h3>
+      <p>Open a step with <strong>Edit</strong> to change its text, add a comment, mark it <em>Ignore for
+        generation</em>, or delete it. Drag a step to reorder it, or press <kbd>Alt</kbd>+<kbd>↑</kbd> /
+        <kbd>Alt</kbd>+<kbd>↓</kbd> on its Edit button. <strong>Add note at top</strong> adds context for the model.</p>
+      <div class="example"><div class="label">Example: steps 12 to 17 of the recording</div><div class="body">
+<pre>12 Enter "<span class="ph">&lt;MASKED&gt;</span>" in "Partner Portal Password"
+13 Press Tab in "Partner Portal Password"
+14 Check value of "Opportunity Name"
+   equals "Acme - 200 Widgets"          <span class="c">check</span>
+15 Click button "Save"
+   role=button[name="Save", exact]
+16 Spinner shown for 505 ms             <span class="c">auto</span>
+17 Toast (success) "Opportunity "Acme -
+   200 Widgets" was created."           <span class="c">auto</span></pre>
+      </div></div>
+      <p class="small" style="margin-top:3mm">The step list shows "(visible only)" on step 15: the page also has a hidden
+        copy of the Save button, and the locator matches the visible one. Locators prefer role and label, then test ids,
+        and avoid generated ids such as <code>input-123</code>.</p>
+      <div class="files-box">
+        <h5>Files behind these features</h5>
+        <table>
+          <tr><td>content/assert-ui.js</td><td>The Alt+click check menu</td></tr>
+          <tr><td>content/observe.js</td><td>Toasts, spinners, dialogs, errors</td></tr>
+        </table>
+      </div>
+
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>5</span></div>
+</section>
+
+<!-- ============================================================ 5 context -->
+<section class="page">
+  <div class="sec"><div class="num">5</div><h2>The Context tab</h2></div>
+  <div class="cols shot-right">
+    <div>
+      <p>The Context tab shows what Tracewright detected about the Salesforce page and lets you add what it cannot see.
+        Everything here is sent with the recording when you generate.</p>
+      <ol class="steps">
+        <li><strong>Salesforce context</strong>: org type, host, record id prefix, UI language, quick actions, related
+          lists and Path stages, read from the page. <strong>Refresh snapshot</strong> reads the page again.</li>
+        <li><strong>Product</strong>: detected automatically (Core Lightning, CPQ or Revenue Cloud); override it if needed.</li>
+        <li><strong>Correct the context</strong>: fix the page type, object API name or record id. Corrections are sent instead of the detected values.</li>
+        <li><strong>User story and acceptance criteria</strong>: lines starting with "AC", "Given" or a number become criteria (AC-1, AC-2…). Results then shows which cases cover each one.</li>
+        <li><strong>Running user</strong>: profile, permission sets and role. Used for each case's user context and for Permissions &amp; Sharing coverage.</li>
+        <li><strong>Field metadata</strong>: paste or load the JSON of <code>sf sobject describe --sobject Opportunity --json</code>. Field types, lengths, required flags and picklist values keep the cases grounded.</li>
+        <li><strong>Prompt packs</strong>: focus areas for the flow, such as Core Lightning, Sales Cloud, Service Cloud, the CPQ packs (quote lifecycle, bundles, pricing, subscriptions, amendments, approvals) and Revenue Cloud Advanced.</li>
+      </ol>
+      <div class="example"><div class="label">Example: story and criteria</div><div class="body" style="font-size:8.8pt">
+        As a sales rep, I want to create an opportunity from the New Opportunity form so that I can track the deal.<br>
+        <strong>AC1</strong>: Given every required field is filled, when I click Save, then the opportunity is created and its record page opens.<br>
+        <strong>AC2</strong>: Given a required field is empty, when I click Save, then an error names the field and nothing is saved.<br>
+        <strong>AC3</strong>: Given I pick an account in Account Name, then the opportunity is linked to that account.<br>
+        <span class="small">Panel: "3 criteria found." Running user: Sales User, Account Executive.</span>
+      </div></div>
+    </div>
+    <div class="stack">
+      <figure><div class="shot crop" style="height:112mm"><img src="img/context-detected.png" alt=""></div><figcaption>Detected context and corrections</figcaption></figure>
+      <figure><div class="shot crop" style="height:112mm"><img src="img/context-story.png" alt=""></div><figcaption>Story, criteria and running user</figcaption></figure>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>6</span></div>
+</section>
+
+<!-- ============================================================ 6 generate -->
+<section class="page">
+  <div class="sec"><div class="num">6</div><h2>The Generate tab and the preview</h2></div>
+  <div class="cols c2">
+    <figure><div class="shot crop" style="height:118mm"><img src="img/generate.png" alt=""></div><figcaption>Model, language, number of cases and coverage</figcaption></figure>
+    <figure><div class="shot crop" style="height:118mm"><img src="img/generate-preview.png" alt=""></div><figcaption>Preview what will be sent, after masking</figcaption></figure>
+  </div>
+  <div class="cols c2" style="margin-top:5mm">
+    <div>
+      <h3 style="margin-top:0">Options</h3>
+      <ul class="dots">
+        <li><strong>Model</strong>, temperature and, for GPT-OSS models, reasoning effort.</li>
+        <li><strong>Language</strong> of the cases and <strong>Max cases</strong> (5 to 50).</li>
+        <li><strong>Coverage types</strong>: Functional, Negative, Boundary, Edge Case, UI, Accessibility, Security, Usability, Permissions &amp; Sharing, Pricing &amp; Calculation, Data Integrity, Integration.</li>
+        <li><strong>Priorities</strong> and <strong>detail level</strong> (concise, standard, detailed).</li>
+        <li>The <strong>estimate</strong> shows expected tokens and cost before anything is sent.</li>
+      </ul>
+      <p>More cases than the batch size (10 by default, <strong>Settings › Advanced</strong>) are generated in batches;
+        a failed batch can be retried on the Results tab. Progress shows while the answer streams in.</p>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Preview what will be sent</h3>
+      <p>The first time you generate, the preview opens instead: the exact system and user messages, per batch, after
+        masking. Untick the page snapshot, field metadata, prompt packs or session errors to leave them out.</p>
+      <div class="example"><div class="label">Example: excerpt of what the model receives</div><div class="body">
+<pre><span class="k">## Salesforce context</span>
+- Page type: record-view
+- Object: Opportunity
+- Record name: Acme - 200 Widgets
+<span class="k">## Recorded steps (18)</span>
+10. Enter "<span class="ph">&lt;EMAIL_1&gt;</span>" in textbox "Contact Email"
+    [locator: …]
+12. Enter "<span class="ph">&lt;MASKED&gt;</span>" in textbox "Partner Portal
+    Password" [locator: …] (value masked)</pre>
+        <p class="small" style="margin:2mm 0 0">jane.doe@example.com left the browser only as <code>&lt;EMAIL_1&gt;</code>; the table that maps it back stays on this computer.</p>
+      </div></div>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>7</span></div>
+</section>
+
+<!-- ============================================================ 7 results -->
+<section class="page">
+  <div class="sec"><div class="num">7</div><h2>The Results tab</h2></div>
+  <div class="cols shot-left">
+    <div class="stack">
+      <figure><div class="shot crop" style="height:110mm"><img src="img/results-list.png" alt=""></div><figcaption>Summary, usage and requirements traceability</figcaption></figure>
+      <figure><div class="shot crop" style="height:110mm"><img src="img/results-case.png" alt=""></div><figcaption>One case opened: data, steps, expected results</figcaption></figure>
+    </div>
+    <div>
+      <h3 style="margin-top:0">What you see</h3>
+      <ol class="steps">
+        <li><strong>Summary</strong> of the flow, the model, time, tokens and cost of the run.</li>
+        <li><strong>Requirements traceability</strong>: each acceptance criterion with the cases that cover it. <strong>Generate cases for uncovered criteria</strong> fills the gaps.</li>
+        <li><strong>The case list</strong>: search and filter by priority, type, module, object, criterion and tag. Click a case to open it.</li>
+        <li><strong>Edit</strong> any field, <strong>Duplicate</strong>, delete or add a manual case; <strong>Undo last change</strong> reverts the last edit.</li>
+        <li><strong>Regenerate with AI</strong> rewrites one case from your note and shows both versions side by side before anything changes.</li>
+        <li><strong>Show original values locally</strong> puts the real email back on screen; it is never sent.</li>
+      </ol>
+      <div class="example"><div class="label">Example: generated suite (8 cases)</div><div class="body">
+        <table>
+          <tr><th>ID</th><th>Title</th><th>Type</th><th>Pri.</th><th>AC</th></tr>
+          <tr><td>TC-001</td><td>Create an opportunity with every required field</td><td>Functional</td><td>High</td><td>AC-1</td></tr>
+          <tr><td>TC-002</td><td>Save is blocked when "Opportunity Name" is empty</td><td>Negative</td><td>High</td><td>AC-2</td></tr>
+          <tr><td>TC-003</td><td>Account lookup links the opportunity to the picked account</td><td>Functional</td><td>Med.</td><td>AC-3</td></tr>
+          <tr><td>TC-004</td><td>Save is blocked when "Close Date" is empty</td><td>Negative</td><td>High</td><td>AC-2</td></tr>
+          <tr><td>TC-005</td><td>"Opportunity Name" at its maximum length is saved in full</td><td>Boundary</td><td>Med.</td><td>AC-1</td></tr>
+          <tr><td>TC-006</td><td>"Contact Email" rejects an address without "@"</td><td>Negative</td><td>Med.</td><td></td></tr>
+          <tr><td>TC-007</td><td>Cancel closes the form without creating a record</td><td>Functional</td><td>Low</td><td></td></tr>
+          <tr><td>TC-008</td><td>"Partner Portal Password" never shows its value</td><td>Security</td><td>Med.</td><td></td></tr>
+        </table>
+      </div></div>
+      <p class="small" style="margin-top:3mm">Code: <code>sidepanel/tabs/results.js</code> and <code>sidepanel/tabs/results/</code> (editor, diff, review, history), <code>shared/testcases.js</code>, <code>shared/criteria.js</code>.</p>
+
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>8</span></div>
+</section>
+
+<!-- ============================================================ 8 review, export -->
+<section class="page">
+  <div class="sec"><div class="num">8</div><h2>Review, export and run history</h2></div>
+  <div class="cols c2">
+    <figure><div class="shot crop" style="height:100mm"><img src="img/results-review.png" alt=""></div><figcaption>AI review by a different model: 4.6 / 5</figcaption></figure>
+    <figure><div class="shot crop" style="height:100mm"><img src="img/results-export.png" alt=""></div><figcaption>Exports, test management profiles and masking</figcaption></figure>
+  </div>
+  <div class="cols c2" style="margin-top:5mm">
+    <div>
+      <h3 style="margin-top:0">Review suite</h3>
+      <p>A second model scores every case (clarity, atomicity, executability, expected result, grounding) and the suite
+        (duplicates, coverage gaps, required fields without a negative case). A model never reviews its own output: the
+        model that generated the cases is not offered as reviewer. <strong>Apply fix</strong> sends a suggestion back
+        through Regenerate.</p>
+      <div class="example"><div class="label">Example: review findings</div><div class="body">
+        <strong>TC-005</strong> grounding 2 / 5: "The 120-character length is not in the recording; it is only valid
+        if the field metadata says so."<br>
+        <strong>Coverage gaps</strong>: no case covers "Save &amp; New"; no case checks a user without create access.<br>
+        <strong>Required field without a negative case</strong>: Stage.
+      </div></div>
+      <h3>Run history</h3>
+      <p>The last 20 runs are kept with every change, the settings used, usage and cost, and the original model output.
+        Open, rename, delete or compare two runs.</p>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Export</h3>
+      <ul class="dots">
+        <li><strong>CSV, TXT, Markdown</strong> (with review scores), copy as Markdown or text.</li>
+        <li><strong>Gherkin</strong> (Given / When / Then) and the <strong>RTM</strong> as CSV or Markdown.</li>
+        <li><strong>Download for</strong>: Xray Cloud (Test Case Importer), TestRail, Zephyr Scale, Azure DevOps, or your own profile from <strong>Settings › Export profiles</strong>. Each comes with a mapping guide.</li>
+      </ul>
+      <p>The export covers the selected cases, else the cases matching the filter, else all. <strong>Keep masked in
+        exports</strong> (on by default) keeps placeholders such as <code>&lt;EMAIL_1&gt;</code> in the files.</p>
+      <div class="warn">Test management files keep values exactly (a cell may start with <code>=</code> or <code>-</code>). Import them as downloaded; do not open and resave them in a spreadsheet.</div>
+      <div class="example" style="margin-top:3mm"><div class="label">Example: CSV (first columns)</div><div class="body">
+<pre>"ID","Title","Module","Object","Type","Priority"
+"TC-001","Create an opportunity with every
+ required field","Opportunities","Opportunity",
+ "Functional","High"</pre>
+      </div></div>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>9</span></div>
+</section>
+
+<!-- ============================================================ 9 automation -->
+<section class="page">
+  <div class="sec"><div class="num">9</div><h2>The Automation tab</h2></div>
+  <div class="cols shot-left">
+    <div class="stack">
+      <figure><div class="shot crop" style="height:112mm"><img src="img/automation-options.png" alt=""></div><figcaption>Framework, language, structure and login</figcaption></figure>
+      <figure><div class="shot crop" style="height:112mm"><img src="img/automation-files.png" alt=""></div><figcaption>Generated files, ready to download</figcaption></figure>
+    </div>
+    <div>
+      <p>Select cases on the Results tab (5 or fewer give the most complete scripts), then open Automation.</p>
+      <ol class="steps">
+        <li><strong>Framework and language</strong>: Playwright in TypeScript, JavaScript, Python, Java or C#; Selenium in Java, Python, JavaScript or C#.</li>
+        <li><strong>Output structure</strong>: a single file, or page objects (one class per page and object, plus one spec).</li>
+        <li><strong>Data-driven</strong>: cases with the same steps share one test and a data file; every value is checked against your recording and cases.</li>
+        <li><strong>Login</strong>: a frontdoor URL from <code>SF_FRONTDOOR_URL</code> (recommended with MFA), username and password from environment variables, or your reference script's own login. Recorded login steps are never replayed.</li>
+        <li><strong>Reference script</strong> (optional): your team's style, followed by the model; any deviation is listed.</li>
+        <li><strong>Gaps and assumptions</strong>: anything the recording cannot tell is written as a <code>TODO</code> in the code and listed under the files.</li>
+        <li><strong>Download all as .zip</strong>: every file in its folder, with a <code>README.txt</code> of gaps, code checks and assumptions.</li>
+      </ol>
+      <div class="example"><div class="label">Example: tests/new-opportunity.spec.ts</div><div class="body">
+<pre><span class="k">test</span>(<span class="s">'TC-002 save is blocked when Opportunity Name is empty'</span>,
+  <span class="k">async</span> ({ page }) =&gt; {
+  <span class="k">const</span> form = <span class="k">new</span> NewOpportunityPage(page);
+  <span class="k">await</span> form.open();
+  <span class="k">await</span> form.pickCloseDay(31);
+  <span class="k">await</span> form.chooseStage(<span class="s">'Qualification'</span>);
+  <span class="k">await</span> form.save.click();
+  <span class="k">await</span> expect(page.getByText(<span class="s">'Complete this field.'</span>)).toBeVisible();
+});</pre>
+        <p class="small" style="margin:2mm 0 0">Masked values stay placeholders in code (<code>fill('&lt;EMAIL_1&gt;')</code>) unless you choose <strong>Original values (local only)</strong>.</p>
+      </div></div>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>10</span></div>
+</section>
+
+<!-- ============================================================ 10 verify -->
+<section class="page">
+  <div class="sec"><div class="num">10</div><h2>Verify locators and Fix with AI</h2></div>
+  <div class="cols c2">
+    <figure><div class="shot crop" style="height:91mm"><img src="img/automation-verify.png" alt="" style="margin-top:-62mm"></div><figcaption>Verify locators: 3 of 4 pass, L4 has no match</figcaption></figure>
+    <figure><div class="shot crop" style="height:91mm"><img src="img/automation-fix.png" alt="" style="margin-top:-9mm"></div><figcaption>Fix with AI: the proposed locator and code change</figcaption></figure>
+  </div>
+  <div class="cols c2" style="margin-top:5mm">
+    <div>
+      <h3 style="margin-top:0">Verify locators</h3>
+      <p>Open the page where the flow was recorded in the same tab and click <strong>Verify locators</strong>. Each
+        locator from the script is checked on the live page. A locator passes only with <strong>exactly one visible
+        match</strong> in its frame, on the page where it was recorded, and inside a dialog if it was recorded in one.</p>
+      <p><strong>Highlight</strong> outlines and numbers the matches on the page (dashed: hidden);
+        <strong>Clear highlights</strong> removes them.</p>
+      <div class="example"><div class="label">Example</div><div class="body">
+        L1 <code>label Opportunity Name</code>, L2 <code>role combobox "Account Name"</code> and L3 <code>label Contact
+        Email</code> pass. L4 <code>css [data-testid="save-opp"]</code> has <strong>no match</strong>: the button's real
+        test id is <code>save-opportunity</code>.
+      </div></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Fix with AI</h3>
+      <p><strong>Fix with AI</strong> sends the broken locator, the code lines that use it and a masked snapshot of the
+        page area. The model proposes a new locator and the code change. Tracewright then checks the proposal on the
+        page.</p>
+      <ul class="dots">
+        <li><strong>Accept</strong> is enabled only when the new locator matches exactly one visible element on the page where the step was recorded. It patches every place in the code.</li>
+        <li>Otherwise: <strong>Try again</strong>, <strong>Copy fix</strong>, <strong>Save as unverified suggestion</strong> or <strong>Reject</strong>. Your word that the page is right never replaces the live check.</li>
+      </ul>
+      <p class="small">Code: <code>content/verifier.js</code> counts matches in every frame, <code>shared/verify-check.js</code> judges frame, page and dialog, <code>background/fix-locator.js</code> runs Fix with AI.</p>
+      <div class="note">Page objects mark each locator <strong>NOT YET CONFIRMED</strong>. Add a dated CONFIRMED note after running it on your org (see <code>docs/locator-strategy.md</code>).</div>
+
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>11</span></div>
+</section>
+
+<!-- ============================================================ 11 tools -->
+<section class="page">
+  <div class="sec"><div class="num">11</div><h2>The Tools tab</h2></div>
+  <div class="cols c3">
+    <figure><div class="shot crop" style="height:96mm"><img src="img/tools-bug.png" alt=""></div><figcaption>Bug report from recorded steps</figcaption></figure>
+    <figure><div class="shot crop" style="height:96mm"><img src="img/tools-data.png" alt=""></div><figcaption>Test data setup with checked records</figcaption></figure>
+    <figure><div class="shot crop" style="height:96mm"><img src="img/tools-compare.png" alt=""></div><figcaption>Model comparison with an independent judge</figcaption></figure>
+  </div>
+  <div class="cols c3" style="margin-top:5mm">
+    <div>
+      <h3 style="margin-top:0">Bug report</h3>
+      <p>Pick the steps (From step, To step) and say what went wrong. The steps, environment, errors and screenshots come
+        from the recording; the model drafts only the title, expected and actual results and severity. An expected
+        result you did not state is marked <strong>needs confirmation</strong>.</p>
+      <p>Tick <strong>I reviewed this report</strong> to download <code>.md</code>, <code>.txt</code> and the
+        screenshots.</p>
+      <div class="example"><div class="label">Example draft</div><div class="body" style="font-size:8.6pt">
+        <strong>Title</strong>: Saving a new opportunity without a name shows only a generic page error<br>
+        <strong>Severity</strong>: Minor
+      </div></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Test data setup</h3>
+      <p>Plans the records your cases need from the recording, the cases and the imported field metadata. Every
+        object, field and value is checked; the tool writes an <code>sf data tree</code> plan, setup Apex and cleanup
+        Apex, tagged with a run alias.</p>
+      <p>On an org that is not identified as a sandbox, Developer, scratch or Trailhead org (as on the test pages
+        here), the files are for review only: no run commands, and the Apex stops in any production org.</p>
+      <div class="example"><div class="label">Example plan</div><div class="body" style="font-size:8.6pt">
+        AccountRef1 (Account): supports TC-001, TC-003<br>
+        OpportunityRef1 (Opportunity): supports TC-003
+      </div></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Model comparison</h3>
+      <p>Runs the same generation with 2 or 3 models, then compares them. The tool measures schema validity, values
+        not found in the recording, coverage and vague phrases; an independent judge scores every suite with the same
+        rubric, without knowing which model wrote it.</p>
+      <p>The judge must be a model that is not compared. Open any suite as the current results.</p>
+      <div class="files-box">
+        <h5>Files</h5>
+        <table>
+          <tr><td>tabs/tools/</td><td>The three tools</td></tr>
+          <tr><td>background/bugreport.js</td><td>Bug report job</td></tr>
+          <tr><td>background/datasetup.js</td><td>Data plan and Apex</td></tr>
+          <tr><td>background/compare.js</td><td>Comparison and judge</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>12</span></div>
+</section>
+
+<!-- ============================================================ 12 library, settings -->
+<section class="page">
+  <div class="sec"><div class="num">12</div><h2>Recordings library and Settings</h2></div>
+  <div class="cols c3">
+    <figure><div class="shot crop" style="height:104mm"><img src="img/library-saved.png" alt=""></div><figcaption>Recordings library (Record tab)</figcaption></figure>
+    <figure><div class="shot crop" style="height:104mm"><img src="img/settings-budget.png" alt=""></div><figcaption>Budget caps</figcaption></figure>
+    <figure><div class="shot crop" style="height:104mm"><img src="img/settings-masking.png" alt=""></div><figcaption>Masking</figcaption></figure>
+  </div>
+  <div class="cols c2" style="margin-top:5mm">
+    <div>
+      <h3 style="margin-top:0">Recordings library</h3>
+      <ul class="dots">
+        <li>At the bottom of the Record tab. Give the recording a name and tags, then <strong>Save to library</strong>.</li>
+        <li>Search by name, tag, host or object. <strong>Open</strong>, rename, duplicate, delete, or combine recordings.</li>
+        <li><strong>Export .md</strong> or <strong>.json</strong> (masked by default); <strong>Import recording (.json)</strong> adds it to the library and opens it.</li>
+        <li>With no steps, the Record tab offers the three most recently saved recordings.</li>
+      </ul>
+      <div class="files-box">
+        <h5>Files behind these screens</h5>
+        <table>
+          <tr><td>sidepanel/tabs/library.js</td><td>Library drawer, import and export</td></tr>
+          <tr><td>sidepanel/tabs/settings.js</td><td>Every Settings section</td></tr>
+          <tr><td>shared/settings.js</td><td>Defaults and stored settings</td></tr>
+          <tr><td>shared/providers.js</td><td>Providers, hosts and key help</td></tr>
+        </table>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Settings</h3>
+      <ol class="steps">
+        <li><strong>API keys</strong>: one key per provider, each sent only to its own provider. <strong>Remember key on this computer</strong> off keeps it until the browser closes; an optional <strong>passphrase</strong> encrypts it (AES-GCM).</li>
+        <li><strong>Local model</strong> (off by default): Ollama on <code>localhost</code>. Set <code>OLLAMA_ORIGINS</code> to the value shown, then <strong>Refresh</strong> and <strong>Test local model</strong>.</li>
+        <li><strong>Budget</strong>: a per-run and a monthly cap in USD; going over asks you or blocks the run.</li>
+        <li><strong>Advanced</strong>: batch size, timeouts, output limits, prices and the review model. <strong>Production allowlist</strong> and <strong>Record on any site</strong>.</li>
+        <li><strong>Masking</strong> pattern and detectors, unstable id patterns, the <strong>Salesforce selector config</strong> (override any selector with JSON), export profiles, Help, and <strong>Clear all data</strong>.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>13</span></div>
+</section>
+
+<!-- ============================================================ 13 privacy, models -->
+<section class="page">
+  <div class="sec"><div class="num">13</div><h2>Privacy, models and quick reference</h2></div>
+  <h3 style="margin-top:0">Masking, by example</h3>
+  <table>
+    <tr><th>On the page</th><th>Recorded as</th><th>Sent to the model as</th><th>Restored?</th></tr>
+    <tr><td>Partner Portal Password: <code>S3cret!pass</code></td><td><code>&lt;MASKED&gt;</code></td><td><code>&lt;MASKED&gt;</code></td><td>Never: the value never leaves the page</td></tr>
+    <tr><td>Contact Email: <code>jane.doe@example.com</code></td><td>the real value</td><td><code>&lt;EMAIL_1&gt;</code></td><td>On this computer only</td></tr>
+    <tr><td>A phone, card (Luhn-checked), SSN-like number, IBAN, session id, <code>sid=</code></td><td>the real value</td><td><code>&lt;PHONE_1&gt;</code> and similar</td><td>On this computer only</td></tr>
+    <tr><td>Record id <code>006Hn00000XyZ12IAB</code></td><td>the real value</td><td>the real value</td><td>Record ids are not masked</td></tr>
+  </table>
+  <div class="cols c2" style="margin-top:4mm">
+    <div>
+      <h3 style="margin-top:0">Privacy</h3>
+      <ul class="dots">
+        <li>No server, account or analytics. Calls go only to the provider of the model you chose, or to Ollama on this computer.</li>
+        <li>Keys stay in this browser; the background refuses key requests that do not come from the side panel.</li>
+        <li>Recordings, results, history and screenshots stay in this Chrome profile. Screenshots are never sent.</li>
+        <li><strong>Not sent</strong>: screenshots, cookies, page HTML, and tabs you did not record.</li>
+      </ul>
+      <h3>"I want to change…"</h3>
+      <table>
+        <tr><th>Change</th><th>Edit</th></tr>
+        <tr><td>A screen's text or layout</td><td><code>sidepanel/tabs/&lt;tab&gt;.js</code></td></tr>
+        <tr><td>Salesforce selectors, URLs</td><td><code>shared/sf-config.js</code></td></tr>
+        <tr><td>Providers and models</td><td><code>shared/providers.js</code></td></tr>
+        <tr><td>Default models and prices</td><td><code>shared/constants.js</code></td></tr>
+        <tr><td>What the model is told</td><td><code>background/prompts/</code></td></tr>
+        <tr><td>App name, version, icon</td><td><code>manifest.json</code></td></tr>
+      </table>
+      <p class="small" style="margin-top:2mm">After a change, click reload on the card in <code>chrome://extensions</code> and reopen the panel. Run <code>npm test</code> and <code>npm run e2e</code>.</p>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Groq models offered (free tier available)</h3>
+      <table>
+        <tr><th>Model</th><th>Price per 1M (in / out)</th></tr>
+        <tr><td><code>openai/gpt-oss-120b</code> <span class="tag res">Default</span></td><td>$0.15 / $0.60</td></tr>
+        <tr><td><code>openai/gpt-oss-20b</code></td><td>$0.075 / $0.30</td></tr>
+        <tr><td><code>qwen/qwen3.8-27b</code></td><td>$0.80 / $4.00</td></tr>
+      </table>
+      <p class="small" style="margin-top:2mm">Starting prices, marked "check pricing" until you confirm them in <strong>Settings › Advanced › Pricing</strong>. The refreshed model list on your key is the source of truth.</p>
+      <h3>All providers</h3>
+      <table>
+        <tr><th>Provider</th><th>Get a key</th></tr>
+        <tr><td><strong>Groq</strong></td><td><code>console.groq.com</code> · free tier</td></tr>
+        <tr><td><strong>Anthropic (Claude)</strong></td><td><code>platform.claude.com</code></td></tr>
+        <tr><td><strong>OpenAI</strong></td><td><code>platform.openai.com</code></td></tr>
+        <tr><td><strong>Google Gemini</strong></td><td><code>aistudio.google.com</code></td></tr>
+        <tr><td><strong>OpenRouter</strong></td><td><code>openrouter.ai</code> · many vendors</td></tr>
+        <tr><td><strong>Ollama (local)</strong></td><td><code>ollama.com</code> · no key, no cost</td></tr>
+      </table>
+      <p class="small" style="margin-top:2mm">Providers other than Groq have no starting prices: their cost shows as unknown until you add a price row.</p>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>14</span></div>
+</section>
+
+<!-- ============================================================ 14 troubleshooting -->
+<section class="page">
+  <div class="sec"><div class="num">14</div><h2>Troubleshooting</h2></div>
+  <table class="compact">
+    <tr><th style="width:62mm">Message or problem</th><th>What to do</th></tr>
+    <tr><td><strong>"This is a Production org. Recording is blocked."</strong></td><td>Record in a sandbox, Developer, scratch or Trailhead org. If you must record on Production, add the exact host twice in <strong>Settings › Production allowlist</strong>; allowed pages show an orange warning bar.</td></tr>
+    <tr><td><strong>"Tracewright cannot access this page."</strong></td><td>Salesforce pages work by default. For another site, click <strong>Settings › Allow recording on any site</strong> and accept Chrome's prompt.</td></tr>
+    <tr><td><strong>Key pill: "Key rejected"</strong> · "… rejected the API key."</td><td>The key is wrong, expired or for another provider. Save it again in <strong>Settings › API keys</strong> and click <strong>Test key</strong>.</td></tr>
+    <tr><td><strong>"Model not found. Refresh the model list."</strong></td><td>The model is not on your key. Click <strong>Refresh model list</strong> in Settings and choose another model.</td></tr>
+    <tr><td><strong>"… rate limit reached."</strong></td><td>Tracewright retries on its own when the provider says when. Otherwise wait a minute, lower Max cases, or use a smaller batch size.</td></tr>
+    <tr><td><strong>"Request too large for this model or plan."</strong></td><td>Ignore steps you do not need, untick the page snapshot in the preview, or lower Max cases.</td></tr>
+    <tr><td><strong>"… did not answer within … s."</strong></td><td>Lower Max cases, pick a faster model, or raise the timeout in <strong>Settings › Advanced</strong>.</td></tr>
+    <tr><td><strong>"Received 6 of 8 requested cases."</strong> · output limit</td><td>The answer was cut at the output limit; complete cases were kept. Generate the rest, or raise the output limit in Settings › Advanced.</td></tr>
+    <tr><td><strong>Ollama: refused (HTTP 403) or "Could not reach Ollama"</strong></td><td>Set <code>OLLAMA_ORIGINS</code> to the value shown in Settings › Local model and restart Ollama; run <code>ollama serve</code>; <code>ollama pull &lt;model&gt;</code> for a missing model.</td></tr>
+    <tr><td><strong>A locator does not pass Verify</strong></td><td>Open the page where the step was recorded in the same tab (inside the dialog, if it was recorded in one), then verify again or use <strong>Fix with AI</strong>.</td></tr>
+    <tr><td><strong>The Salesforce DOM changed</strong></td><td>Override the selector in <strong>Settings › Salesforce selector config</strong> (JSON); no code change is needed.</td></tr>
+    <tr><td><strong>Load unpacked says "Manifest file is missing"</strong></td><td>Select the folder that directly contains <code>manifest.json</code>.</td></tr>
+    <tr><td><strong>The panel doesn't show a change you made</strong></td><td>Click reload on the extension card in <code>chrome://extensions</code>, then close and reopen the panel.</td></tr>
+  </table>
+  <div class="cols c2" style="margin-top:6mm">
+    <div>
+      <h3 style="margin-top:0">Shortcuts</h3>
+      <table>
+        <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></td><td>Assert mode on or off while recording</td></tr>
+        <tr><td><kbd>Alt</kbd> + click</td><td>Add a check on an element (Assert mode)</td></tr>
+                <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>Alt</kbd>+<kbd>↓</kbd></td><td>Move a step (on its Edit button)</td></tr>
+        <tr><td>Arrow keys</td><td>Move between tabs</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin-top:0">About the screenshots</h3>
+      <p class="small">The screenshots in this guide were taken on Tracewright's built-in Lightning-like test pages
+        (<code>npm run fixtures</code>), so the org badge reads "Not Salesforce" and the ready line "Ready · Local test
+        page". The model answers come from an example server, so token counts and costs are illustrative. Run
+        <code>npm run guide:shots</code> to retake them and <code>npm run guide:pdf</code> to rebuild this PDF.</p>
+    </div>
+  </div>
+  <div class="footer"><span>Tracewright AI · User Guide</span><span>15</span></div>
+</section>
+
+</body>
+</html>

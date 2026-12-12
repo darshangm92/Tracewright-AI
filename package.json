@@ -10,7 +10,9 @@
     "test:update-golden": "node tools/update-golden.mjs",
     "fixtures": "node tools/fixture-server.mjs",
     "e2e": "playwright test --config e2e/playwright.config.mjs",
-    "icons": "node tools/make-icons.mjs"
+    "icons": "node tools/make-icons.mjs",
+    "guide:shots": "playwright test --config tools/guide/playwright.config.mjs",
+    "guide:pdf": "node tools/guide/build-pdf.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2"

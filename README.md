@@ -4,9 +4,23 @@ A Chrome extension that records a Salesforce user journey (Lightning, Sales Clou
 and uses a model of your choice (Groq, Anthropic Claude, OpenAI, Google Gemini, OpenRouter, or a local Ollama model)
 to turn it into manual test cases you can export as CSV, TXT or Markdown.
 
-Status: Phases 1 to 6 of [SPEC.md](SPEC.md) and Phase 7 release 7.1 are built. Pushing test cases to Xray Cloud is
+Status: build phases 1 to 6 and Phase 7 release 7.1 are complete. Pushing test cases to Xray Cloud is
 not available yet. The Anthropic, OpenAI, Google Gemini and OpenRouter connections are tested against a mock server
 only; [docs/sandbox-validation.md](docs/sandbox-validation.md) section L is the check against the real services.
+
+**User guide:** [Tracewright-AI-Guide.pdf](Tracewright-AI-Guide.pdf) walks through every screen with a worked
+example (its source is [docs/guide/](docs/guide/)).
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/guide/img/record-steps.png" width="250" alt="Record tab with the recorded steps"><br><sub><b>Record:</b> steps appear as you work</sub></td>
+    <td align="center"><img src="docs/guide/img/results-case.png" width="250" alt="A generated test case on the Results tab"><br><sub><b>Results:</b> cases with data and steps</sub></td>
+    <td align="center"><img src="docs/guide/img/automation-files.png" width="250" alt="Generated Playwright files on the Automation tab"><br><sub><b>Automation:</b> Playwright or Selenium scripts</sub></td>
+  </tr>
+</table>
+
+The screenshots were taken on the built-in Lightning-like test pages (so the badge reads "Not Salesforce") with an
+example model server; `npm run guide:shots` retakes them.
 
 ## Install
 
@@ -18,6 +32,14 @@ Tracewright AI is installed with "Load unpacked". It is not on the Chrome Web St
 4. Pin the extension and click its icon to open the side panel.
 
 No build step is needed. `npm install` is only for the developer tests.
+
+<p>
+  <img src="docs/guide/img/first-run.png" width="250" alt="First run: the Get started checklist on the Record tab">
+  &nbsp;
+  <img src="docs/guide/img/settings-key.png" width="250" alt="Settings: API keys with a saved Groq key">
+</p>
+
+*First run: the Get started checklist, and Settings > API keys with a saved key.*
 
 ## Use
 
@@ -102,6 +124,25 @@ No build step is needed. `npm install` is only for the developer tests.
     local models**, then **Test local model**. Ollama refuses requests from extensions until you allow this one: set
     the `OLLAMA_ORIGINS` value the section shows (`chrome-extension://<this extension's id>`, nothing wider) and restart
     Ollama. Local models then appear after the cloud models wherever you choose a model; no API key is needed for them.
+
+### Screens
+
+<img src="docs/guide/img/page-assert.png" width="760" alt="Assert mode: Alt+click a field on the page to add a check">
+
+*Assert mode: Alt+click a field on the page; the check menu opens with the current value filled in.*
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/guide/img/context-story.png" width="250" alt="Context tab: user story, acceptance criteria and running user"><br><sub><b>Context:</b> story, criteria, running user</sub></td>
+    <td align="center"><img src="docs/guide/img/generate-preview.png" width="250" alt="Preview what will be sent, after masking"><br><sub><b>Generate:</b> preview what is sent, masked</sub></td>
+    <td align="center"><img src="docs/guide/img/results-review.png" width="250" alt="AI review of the suite by a second model"><br><sub><b>Results:</b> review by a second model</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/guide/img/automation-verify.png" width="250" alt="Verify locators on the live page"><br><sub><b>Automation:</b> verify locators on the page</sub></td>
+    <td align="center"><img src="docs/guide/img/tools-bug.png" width="250" alt="Tools: bug report drafted from recorded steps"><br><sub><b>Tools:</b> bug report from the steps</sub></td>
+    <td align="center"><img src="docs/guide/img/library-saved.png" width="250" alt="Recordings library on the Record tab"><br><sub><b>Library:</b> saved recordings</sub></td>
+  </tr>
+</table>
 
 ### Production orgs
 
@@ -310,6 +351,8 @@ Node 20 or later is used only for tooling and tests. The extension has no runtim
 | `npm run fixtures` | Serves the Lightning-like test pages on `http://localhost:4310` (second origin on 4311) |
 | `npm run e2e` | Playwright tests with the unpacked extension in Chromium and a mock Groq server |
 | `npm run icons` | Regenerates `icons/*.png` |
+| `npm run guide:shots` | Retakes the user guide screenshots in `docs/guide/img/` (example journey on the fixture pages, with an example model server) |
+| `npm run guide:pdf` | Rebuilds `Tracewright-AI-Guide.pdf` from `docs/guide/index.html` |
 
 E2E tests use Playwright's bundled Chromium, because branded Chrome no longer loads unpacked extensions from the
 command line. Set `HEADED=1` to watch them.
