@@ -27,6 +27,35 @@ Results go back into the phase reports (pass or fail per line). Every failed sel
 `shared/sf-config.js` (or, without a code change, in **Settings > Salesforce selector config**), then marked with a
 dated CONFIRMED note.
 
+### Results so far
+
+**2026-12-12, Developer Edition org with CPQ, Sales Console app** (host `*.develop.lightning.force.com`; test
+opportunity and its primary quote Q-03960). Method: the live DOM was read in Chrome with the browser's native
+`querySelectorAll`, the way a content script sees it. The Tracewright side panel was not used, so these are
+selector-level results: the checkbox lines below stay open until the same steps are recorded with Tracewright. Details
+and markup notes: `docs/real-org-findings-2026-12-12.md`. Config changes: `shared/sf-config.js`, notes marked
+"CONFIRMED 2026-12-12".
+
+| Assumption / area | Result |
+|---|---|
+| A1 record fields and context | **Pass.** `sfdc:RecordField.` rows (Details tab only), field label, value, edit button, `abbr.slds-required`, record name, app name, Path stage (first selector), quick actions, related lists. |
+| A2 unstable ids | **Pass.** Every edit-form id (`input-NNN`, `combobox-input-NNN`, `combobox-button-NNN`, `checkbox-NNN`) is caught. |
+| A6 org type | **Pass, by host only** (`.develop.` gives Developer). The panel badge was not checked. |
+| A13 errors | **Pass.** Field error "Complete this field."; page error `records-record-edit-error` ("We hit a snag"). `.pageLevelErrors` matched nothing (kept as a fallback). |
+| A13 toasts | Partial: `.forceToastMessage` and `.slds-theme--success` match; `.slds-notify_toast` and `.slds-theme_success` do not (config reordered). An inline-edit save shows no toast; the Edit dialog save does. |
+| A3 spinner | **Pass.** Both selectors, about 40 ms on save. |
+| A15 date picker | **Pass.** `.slds-datepicker` inside `lightning-calendar`; each field wrapper holds the picker and `input[name="CloseDate"]`. |
+| A16 on Opportunity Products | **Not testable** in this org: an Aura `table[role=grid]` with no inline edit (no pencil, double-click does nothing) and no Product Code column. |
+| A4, A5, A16, A17 CPQ line editor | Checked on Q-03960, including the Solar Controller Hub bundle (Configure Products) and Reconfigure Line. The editor runs at `/apex/sb` on the `--sbqq.` Visualforce host and uses **native shadow DOM** (about 312 shadow roots). Toolbar, line actions, grid, Product Selection and Configure Products selectors were updated in config, and the recorder now walks open shadow roots (`content/interactions.js`). |
+| Amend (section D) | **Not captured:** the amendment quote's line editor throws a CPQ error (`processQuoteLines`) in this org. |
+| E Revenue Cloud (A12) | **Not available** in this org. |
+
+Console caveats (Sales Console): hidden workspace tabs stay in the DOM, so selectors must count visible matches only;
+`context.activeTab`'s first visible match is the workspace tab, not the record subtab; the `h1` fallback of
+`context.recordName` returns the app name. Noted in `shared/sf-config.js`.
+
+Still open: B, F to L, and every line above that needs the side panel (recording the same steps with Tracewright).
+
 ## What you need
 
 - A **CPQ-enabled** sandbox or Developer Edition org, with at least one opportunity, one CPQ quote with two or more

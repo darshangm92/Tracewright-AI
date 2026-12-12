@@ -272,11 +272,12 @@
   }
 
   // ---------------------------------------------------------------- CPQ-like host page with a cross-origin iframe
-  function lineEditorHost() {
+  // `page` is the Visualforce page name: sbqq__sb (the original fixture) or sb (real markup, nested shadow roots).
+  function lineEditorHost(page) {
     const port = Number(location.port || 80) + 1;
     app.innerHTML = `
       <div class="slds-page-header"><h1><span class="slds-page-header__title">Edit Quote Q-00042</span></h1></div>
-      <iframe title="Quote Line Editor" name="sb-frame" src="http://127.0.0.1:${port}/apex/sbqq__sb?frame=1" style="width:100%;height:460px;border:1px solid #d0d5dd;background:#fff"></iframe>`;
+      <iframe title="Quote Line Editor" name="sb-frame" src="http://127.0.0.1:${port}/apex/${page}?frame=1" style="width:100%;height:460px;border:1px solid #d0d5dd;background:#fff"></iframe>`;
   }
 
   // ---------------------------------------------------------------- REC-13 / REC-14 interactions page
@@ -393,7 +394,8 @@
     if ((m = /^\/lightning\/r\/Opportunity\/([A-Za-z0-9]{15,18})\/(view|edit)/.exec(p))) return recordView(m[1]);
     if (/^\/lightning\/o\/Opportunity\/new/.test(p)) return newRecord();
     if (/^\/lightning\/o\/Opportunity\/list/.test(p)) return listView();
-    if (/^\/apex\/sbqq__sb/i.test(p)) return lineEditorHost();
+    if (/^\/apex\/sbqq__sb/i.test(p)) return lineEditorHost('sbqq__sb');
+    if (/^\/apex\/sb(\/|$)/i.test(p)) return lineEditorHost('sb');
     if (/^\/lightning\/n\/Interactions/.test(p)) return interactionsPage();
     if ((m = /^\/lightning\/r\/Quote\/([A-Za-z0-9]{15,18})\/view/.exec(p))) return quotePage(m[1]);
     if (/^\/errors/.test(p)) return errorsPage();

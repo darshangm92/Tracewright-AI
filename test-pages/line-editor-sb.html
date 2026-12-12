@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Line editor fixture (nested shadow roots)</title>
+  <style>body { font: 14px/1.4 system-ui, sans-serif; margin: 8px; }</style>
+</head>
+<body>
+  <!-- TEST-02 / SF-06 second line editor fixture, served at /apex/sb?frame=1 (the page name after the real redirect,
+       where the namespace is only in the host). It copies the markup PATTERNS seen on a Developer Edition org with
+       CPQ on 2026-12-12 (docs/real-org-findings-2026-12-12.md), with no vendor assets or branding: every part sits in
+       its own open shadow root, so a plain querySelectorAll from the document finds none of it.
+       - toolbar: sb-custom-action[name="<label>"] > (shadow) paper-button#mainButton; name="Separator" is not a button
+       - a hidden input[placeholder="Search Products"] on the line editor itself
+       - sf-standard-table > (shadow) sf-le-table-header > (shadow) [field] headers, and sf-le-table-row[data-index]
+         > (shadow) div.td[field] cells; no role=grid/row/gridcell, no tr/td/th
+       - sf-line-actions > (shadow) button#actionButtonN[name] without text; Reconfigure Line only on the bundle line
+       - Product Selection: sb-product-lookup with paper-button#plSelect, #plSelectMore, #plCancel
+       - Configure Products: sb-product-config with sb-product-feature[name], sb-table-row[name] option rows,
+         sb-attribute-item, sb-custom-actions > paper-button#firstItem "Apply Rules", paper-button#pcSave and #pcCancel -->
+  <sb-fixture-app></sb-fixture-app>
+  <script>
+  (function () {
+    'use strict';
+    const PRODUCTS = [
+      { code: 'WID-100', name: 'Widget Standard', price: 100 },
+      { code: 'WID-300', name: 'Widget Lite', price: 60 },
+      { code: 'HUB-500', name: 'Controller Hub', price: 500, bundle: true },
+    ];
+    const lines = [
+      { code: 'WID-100', name: 'Widget Standard', qty: 10, price: 100 },
+      { code: 'WID-200', name: 'Widget Premium', qty: 5, price: 250 },
+      { code: 'HUB-500', name: 'Controller Hub', qty: 1, price: 500, bundle: true },
+    ];
+    const COLS = [
+      ['SBQQ__ProductCode__c', 'Product Code'], ['SBQQ__ProductName__c', 'Product Name'], ['SBQQ__Quantity__c', 'Quantity'],
+      ['SBQQ__NetTotal__c', 'Net Total'],
+    ];
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const net = (l) => (l.qty * l.price).toFixed(2);
+    const BTN_CSS = 'paper-button { display: inline-block; border: 1px solid #98a2b3; border-radius: 4px; padding: 3px 10px; cursor: pointer; }';
+    const pb = (id, label) => `<paper-button role="button" tabindex="0" id="${id}">${esc(label)}</paper-button>`;
+
+    function shadow(el, html) {
+      const root = el.shadowRoot || el.attachShadow({ mode: 'open' });
+      root.innerHTML = html;
+      return root;
+    }
+    function fire(el, name, detail) {
+      el.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
+    }
+
+    customElements.define('sb-custom-action', class extends HTMLElement {
+      connectedCallback() {
+        const name = this.getAttribute('name') || '';
+        if (name === 'Separator') { shadow(this, '<span style="display:inline-block;width:1px;height:20px;background:#d0d5dd"></span>'); return; }
+        const root = shadow(this, `<style>${BTN_CSS}</style>${pb('mainButton', name)}`);
+        root.getElementById('mainButton').addEventListener('click', () => fire(this, 'sb-action', name));
+      }
+    });
+
+    customElements.define('sf-line-actions', class extends HTMLElement {
+      connectedCallback() {
+        const names = (this.getAttribute('actions') || '').split('|').filter(Boolean);
+        shadow(this, names.map((n, i) => `<button type="button" id="actionButton${i}" name="${esc(n)}">&#8942;</button>`).join(''));
+      }
+    });
+
+    customElements.define('sf-le-table-header', class extends HTMLElement {
+      connectedCallback() {
+        shadow(this, `<style>:host { display: table-row; } .th { display: table-cell; font-weight: 600; padding: 4px 8px; text-transform: uppercase; }</style>`
+          + COLS.map(([f, l]) => `<div class="th" field="${f}">${l}</div>`).join('') + '<div class="th"></div>');
+      }
+    });
+
+    customElements.define('sf-le-table-row', class extends HTMLElement {
+      connectedCallback() {
+        const l = lines[Number(this.dataset.index)];
+        const actions = l.bundle ? 'Reconfigure Line|Clone Line|Delete Line' : 'Add To Favorites|Clone Line|Delete Line|View Rate Card';
+        const root = shadow(this, `<style>:host { display: table-row; } .td { display: table-cell; border: 1px solid #d0d5dd; padding: 4px 8px; } input { width: 70px; }</style>
+          <div class="td" field="SBQQ__ProductCode__c">${esc(l.code)}</div>
+          <div class="td" field="SBQQ__ProductName__c">${esc(l.name)}</div>
+          <div class="td" field="SBQQ__Quantity__c"><input type="number" aria-label="Quantity" value="${l.qty}"></div>
+          <div class="td" field="SBQQ__NetTotal__c">${net(l)}</div>
+          <div class="td"><sf-line-actions actions="${actions}"></sf-line-actions></div>`);
+        root.querySelector('input').addEventListener('change', (e) => { l.qty = Number(e.target.value); });
+      }
+    });
+
+    customElements.define('sf-standard-table', class extends HTMLElement {
+      connectedCallback() { this.render(); }
+      render() {
+        shadow(this, `<style>:host { display: table; border-collapse: collapse; }</style><sf-le-table-header></sf-le-table-header>`
+          + lines.map((_, i) => `<sf-le-table-row data-index="${i}"></sf-le-table-row>`).join(''));
+      }
+    });
+
+    customElements.define('sb-fixture-app', class extends HTMLElement {
+      connectedCallback() {
+        if (this.shadowRoot) return;
+        this.attachShadow({ mode: 'open' });
+        this.addEventListener('sb-action', (e) => this.action(e.detail));
+        this.screen = 'lines';
+        this.render();
+      }
+
+      action(name) {
+        if (name === 'Calculate') this.calculate();
+        if (name === 'Add Products') { this.screen = 'select'; this.render(); }
+      }
+
+      render() {
+        const root = this.shadowRoot;
+        const css = `<style>${BTN_CSS} .toolbar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+          .spinner { position: fixed; inset: 0; background: rgba(255,255,255,.6); }</style>`;
+        if (this.screen === 'lines') {
+          root.innerHTML = css + `
+            <div class="toolbar">${['Add Group', 'Ungroup', 'Separator', 'Delete Lines', 'Quick Save', 'Calculate', 'Cancel', 'Save']
+              .map((n) => `<sb-custom-action name="${n}"></sb-custom-action>`).join('')}</div>
+            <input type="search" placeholder="Search Products" style="display:none">
+            <sf-standard-table></sf-standard-table>
+            <div class="toolbar"><sb-custom-action name="Add Products"></sb-custom-action></div>`;
+        } else if (this.screen === 'select') {
+          root.innerHTML = css + `<sb-product-lookup></sb-product-lookup>`;
+          const lookup = root.querySelector('sb-product-lookup');
+          const lr = shadow(lookup, `<style>${BTN_CSS}</style>
+            <input type="search" placeholder="Search Products" aria-label="Search Products">
+            ${PRODUCTS.map((p) => `<sb-table-row name="${esc(p.name)}"><label><input type="checkbox" aria-label="Select ${p.code}" data-code="${p.code}"> ${esc(p.code)} ${esc(p.name)}</label></sb-table-row>`).join('')}
+            <div class="toolbar">${pb('plSelect', 'Select')}${pb('plSelectMore', 'Select & Add More')}${pb('plCancel', 'Cancel')}</div>`);
+          lr.getElementById('plSelect').addEventListener('click', () => {
+            const picked = [...lr.querySelectorAll('input[type=checkbox]:checked')].map((c) => PRODUCTS.find((p) => p.code === c.dataset.code));
+            this.pendingBundle = picked.find((p) => p.bundle) || null;
+            for (const p of picked.filter((x) => !x.bundle)) lines.push({ code: p.code, name: p.name, qty: 1, price: p.price });
+            this.screen = this.pendingBundle ? 'configure' : 'lines';
+            this.render();
+          });
+        } else {
+          root.innerHTML = css + `<sb-product-config></sb-product-config>`;
+          const config = root.querySelector('sb-product-config');
+          const cr = shadow(config, `<style>${BTN_CSS}</style>
+            <h2>Configure Products: Controller Hub</h2>
+            <sb-custom-actions></sb-custom-actions>
+            <sb-product-feature name="Panels">
+              <sb-table-row name="Panel A"><sb-table-cell-select><paper-checkbox id="checkbox" role="checkbox" aria-checked="false" aria-label="Panel A" tabindex="0">&#9744;</paper-checkbox></sb-table-cell-select>
+                <sb-option-cell item="record.SBQQ__Quantity__c"><input type="number" aria-label="Quantity" value="1"></sb-option-cell></sb-table-row>
+            </sb-product-feature>
+            <sb-attribute-item label="Color"><label for="color">Color</label> <select id="color"><option>Blue</option><option>Green</option></select></sb-attribute-item>
+            <div class="toolbar">${pb('pcSave', 'Save')}${pb('pcCancel', 'Cancel')}</div>`);
+          shadow(cr.querySelector('sb-custom-actions'), `<style>${BTN_CSS}</style>${pb('firstItem', 'Apply Rules')}`);
+          cr.getElementById('checkbox').addEventListener('click', (e) => {
+            const c = e.currentTarget;
+            c.setAttribute('aria-checked', c.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+          });
+          cr.getElementById('pcSave').addEventListener('click', () => {
+            const p = this.pendingBundle;
+            lines.push({ code: p.code, name: p.name, qty: 1, price: p.price, bundle: true });
+            this.screen = 'lines';
+            this.render();
+          });
+        }
+      }
+
+      calculate() {
+        const s = document.createElement('div');
+        s.className = 'slds-spinner_container spinner';
+        this.shadowRoot.appendChild(s);
+        setTimeout(() => {
+          s.remove();
+          const table = this.shadowRoot.querySelector('sf-standard-table');
+          if (table) table.render();
+        }, 400);
+      }
+    });
+  })();
+  </script>
+</body>
+</html>

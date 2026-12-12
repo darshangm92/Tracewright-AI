@@ -159,7 +159,8 @@ test('REC-06 auto observations: dialog, spinner duration, field and page errors,
   const obs = rec.events.filter((e) => e.type === 'observe');
   expect(obs.every((e) => e.auto === true && e.target === null)).toBe(true);
 
-  expect(obs.filter((e) => e.kind === 'modal')).toEqual([expect.objectContaining({ title: 'New Opportunity', selector: 'section[role="dialog"]' })]);
+  // The confirmed selector (2026-12-12) is listed first, so it is the one reported for the fixture's section[role=dialog].
+  expect(obs.filter((e) => e.kind === 'modal')).toEqual([expect.objectContaining({ title: 'New Opportunity', selector: '[role="dialog"]:not(#auraError)' })]);
   const spinners = obs.filter((e) => e.kind === 'spinner');
   expect(spinners).toHaveLength(2);
   for (const s of spinners) {

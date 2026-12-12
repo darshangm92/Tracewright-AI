@@ -809,7 +809,7 @@
     if (!gi) return true;
     if (gi.row) return false;
     const p = pendingCell.info.grid;
-    return gi.grid === p || gi.grid.contains(p) || p.contains(gi.grid);
+    return I.composedContains(gi.grid, p) || I.composedContains(p, gi.grid);
   }
 
   function rowContext(gi) {
@@ -985,11 +985,16 @@
     return screen ? { cpqScreen: screen } : {};
   }
 
-  /** SF-06 A click on a configured line editor action is recorded as that named step. */
+  /**
+   * SF-06 A click on a configured line editor action is recorded as that named step. `el` comes from
+   * composedPath()[0] (realTarget). An action selector matches the control or an element around it, across open
+   * shadow roots: on the real editor the control is paper-button#mainButton inside the shadow root of
+   * sb-custom-action[name="<label>"], and line actions are buttons inside sf-line-actions' shadow root (2026-12-12).
+   */
   function cpqAction(el) {
     if (!inCpqFrame()) return {};
     const screen = I.cpqScreen([...attachedRoots], state.cfg, L.isVisible);
-    const name = I.matchCpqAction(L.accessibleName(el), (s) => el.matches(s), screen, state.cfg.cpq);
+    const name = I.matchCpqAction(L.accessibleName(el), (s) => I.insideMatch(el, s), screen, state.cfg.cpq);
     if (name) scheduleLines();
     return name ? { cpqAction: name } : {};
   }

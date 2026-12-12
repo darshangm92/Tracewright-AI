@@ -157,7 +157,7 @@ test('AUTO-06 every pair: locator hints per step, observations as waits, asserts
     assert.match(req.system, /Never \.first\(\)|never narrow it by position/);
     assert.match(req.user, /wait\/assert: wait until the spinner \(lightning-spinner\) is hidden or gone/);
     assert.match(req.user, /wait\/assert: wait for the toast \(\.slds-notify_toast\) and assert its message equals/);
-    assert.match(req.user, /variant success: \.slds-theme_success or \.slds-theme--success/);
+    assert.match(req.user, /variant success: \.slds-theme--success or \.slds-theme_success/);
     assert.match(req.user, /assert: urlContains "\/lightning\/r\/Opportunity\/" \(on the page URL\)/);
     assert.match(req.user, /GAP: The element is inside a closed shadow root \(c-secret-note\)/);
     assert.match(req.user, /GAP: The best recorded locator matches 2 elements/);

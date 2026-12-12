@@ -125,6 +125,60 @@ test('SF-06 CPQ line editor: named steps, screens, product selection and the lin
   expect(consoleErrors).toEqual([]);
 });
 
+test('SF-06 REC-14 real line editor markup (2026-12-12): nested shadow roots, sb-custom-action toolbar, line actions, /apex/sb', async ({ context, sw, extensionId, consoleErrors }) => {
+  const { page, tabId } = await openFixture(context, sw, '/apex/sb?id=a0x000000000001AAA');
+  const panel = await openPanel(context, extensionId, tabId, consoleErrors);
+  const frame = page.frameLocator('iframe[title="Quote Line Editor"]');
+  await expect(frame.getByRole('button', { name: 'Calculate' })).toBeVisible();
+  // The real-org symptom: a plain document query finds no toolbar button.
+  expect(await page.frames()[1].evaluate(() => document.querySelectorAll('paper-button').length)).toBe(0);
+  await startRecording(panel, sw);
+  await page.bringToFront();
+  const row = (i) => frame.locator(`sf-le-table-row[data-index="${i}"]`);
+  await row(1).getByRole('spinbutton', { name: 'Quantity' }).fill('7');
+  await row(1).getByRole('spinbutton', { name: 'Quantity' }).press('Tab');
+  await frame.getByRole('button', { name: 'Calculate' }).click();
+  await frame.getByRole('button', { name: 'Ungroup' }).click();
+  await row(0).locator('sf-line-actions button[name="Clone Line"]').click();
+  await row(2).locator('sf-line-actions button[name="Reconfigure Line"]').click();
+  await frame.getByRole('button', { name: 'Add Products' }).click();
+  await frame.getByPlaceholder('Search Products').fill('Hub');
+  await frame.getByLabel('Select HUB-500').check();
+  await frame.getByRole('button', { name: 'Select', exact: true }).click();
+  await frame.getByRole('button', { name: 'Apply Rules' }).click();
+  await frame.locator('paper-button#pcSave').click();
+  await expect(frame.getByRole('button', { name: 'Calculate' })).toBeVisible();
+  const rec0 = await waitForStorage(sw, 'recording', (r) => r.lineSnapshot && r.lineSnapshot.lines.length === 4);
+  await panel.bringToFront();
+  const rec = await stopRecording(panel, sw);
+  const user = rec.events.filter((e) => e.type !== 'observe' && e.type !== 'navigate');
+  // The line editor's hidden "Search Products" input does not make its events Product Selection.
+  expect(user.map((e) => [e.type, e.cpqAction || '', e.cpqScreen || '', e.rowKey || ''])).toEqual([
+    ['gridEdit', '', '', 'WID-200'],
+    ['click', 'Calculate', '', ''],
+    ['click', 'Ungroup', '', ''],
+    ['click', 'Clone Lines', '', 'WID-100'],
+    ['click', 'Reconfigure Line', '', 'HUB-500'],
+    ['click', 'Add Products', '', ''],
+    ['change', '', 'productSelection', ''],
+    ['check', '', 'productSelection', ''],
+    ['click', 'Select', 'productSelection', ''],
+    ['click', 'Apply Rules', 'configureProducts', ''],
+    ['click', 'Save', 'configureProducts', ''],
+  ]);
+  // REC-14 through sf-standard-table > sf-le-table-row > div.td[field]; the header text is rendered upper case.
+  expect(user[0]).toMatchObject({ rowKeyFrom: 'column', rowLabel: 'Widget Premium', column: 'QUANTITY', columnField: 'SBQQ__Quantity__c', oldValue: '5', newValue: '7' });
+  expect(user[1].framePath).toEqual([expect.objectContaining({ selector: 'iframe[name="sb-frame"]', src: '/apex/sb' })]);
+  expect(rec.detectedProduct).toBe('cpq');
+  expect(rec.snapshots[rec.snapshots.length - 1].context.pageType).toBe('cpq-line-editor');
+  const s = rec0.lineSnapshot;
+  expect(s.columns.map((c) => c.field)).toEqual(['SBQQ__ProductCode__c', 'SBQQ__ProductName__c', 'SBQQ__Quantity__c', 'SBQQ__NetTotal__c']);
+  expect(s.lines.map((l) => [l.rowKey, l.quantity])).toEqual([['WID-100', '10'], ['WID-200', '7'], ['HUB-500', '1'], ['HUB-500', '1']]);
+  expect(s.lines[1].prices).toEqual({ 'NET TOTAL': '1750.00' });
+  await expect(panel.getByText(/of line "WID-200" \(Widget Premium\) from "5" to "7"/)).toBeVisible();
+  expect(consoleErrors).toEqual([]);
+});
+
 test('SF-07 Revenue Cloud: a line editor grid on a Quote page tags the product and its edits are grid edits', async ({ context, sw, extensionId, consoleErrors }) => {
   const { page, tabId } = await openFixture(context, sw, '/lightning/r/Quote/0Q0Hn00000AbCdEKAU/view');
   const panel = await openPanel(context, extensionId, tabId, consoleErrors);

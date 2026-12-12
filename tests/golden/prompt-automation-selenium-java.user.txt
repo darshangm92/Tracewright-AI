@@ -45,7 +45,7 @@ Expected result: The opportunity is saved
 10. Spinner shown for 820 ms
    wait/assert: wait until the spinner (lightning-spinner) is hidden or gone (it showed for 820 ms while recording). Never a fixed sleep.
 11. Toast (success) "Opportunity \"Acme - 200 Widgets\" was created."
-   wait/assert: wait for the toast (.slds-notify_toast) and assert its message equals "Opportunity \"Acme - 200 Widgets\" was created."; variant success: .slds-theme_success or .slds-theme--success on or inside the toast. Apply the dynamic-value rule if the text holds a value the test does not set.
+   wait/assert: wait for the toast (.slds-notify_toast) and assert its message equals "Opportunity \"Acme - 200 Widgets\" was created."; variant success: .slds-theme--success or .slds-theme_success on or inside the toast. Apply the dynamic-value rule if the text holds a value the test does not set.
 12. Check text of span "Qualification" equals "Qualification"
    assert: textEquals "Qualification"
    locator: visibleUnique(driver, By.xpath("//span[normalize-space(.)='Qualification']"))
